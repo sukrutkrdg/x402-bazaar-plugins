@@ -87,3 +87,16 @@ Discovery manifest: `https://402.com.tr/.well-known/x402`.
 - Lead with THEIR project, the free trial, and the one-line snippet. Don't open
   with pricing.
 - Track replies; the first bot that loops the feed is the whole quarter.
+
+---
+
+## SENT LOG (2026-11-27)
+Posted as **sukrutkrdg** via GitHub API:
+- ✅ #1 solana-sniper-mcp → https://github.com/nirholas/solana-sniper-mcp/issues/21
+- ✅ #2 Kurox 402 fleet → https://github.com/ak10082247-max/x402-solana-base-sniper-bot/issues/2
+- ✅ #4 CloddsBot → https://github.com/alsk1992/CloddsBot/issues/180
+- ✅ #5 SolanaOS → https://github.com/x402agent/SolanaOS/issues/89
+
+Manual (no automatable channel):
+- ⏳ #3 SniperX — no reliable public repo. Send via https://sniperx.fun/ or X (@PivotX402). Use message #3 above.
+- ⏳ #6 mawdbots — npm links 8bitsats/X402Agent2.0 but that repo is private/404. Reach 8bitsats on GitHub/X, or the npm author. Use message #6 above.
