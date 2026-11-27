@@ -40,4 +40,4 @@ pip install "crewai-x402bazaar[pay]"
 When present, each call pays $0.03 USDC over x402; otherwise the tool uses the
 free daily call.
 
-Part of [x402 Bazaar](https://402.com.tr) — 230+ pay-per-call APIs for AI agents on Base + NEAR. MIT licensed.
+Part of [x402 Bazaar](https://402.com.tr) — 250+ pay-per-call APIs for AI agents on Base, Arbitrum, Solana, Robinhood Chain & NEAR. MIT licensed.

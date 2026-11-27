@@ -33,4 +33,4 @@ const verdict = await agent.methods.tokenVerdict("DezXAZ8z7PnrnRJjz3wXBoRgixCa6x
 ```
 
 The agent now checks any SPL token before it buys. Part of
-[x402 Bazaar](https://402.com.tr) — 230+ pay-per-call APIs for AI agents on Base + NEAR + Solana. MIT licensed.
+[x402 Bazaar](https://402.com.tr) — 250+ pay-per-call APIs for AI agents on Base, Arbitrum, Solana, Robinhood Chain & NEAR. MIT licensed.

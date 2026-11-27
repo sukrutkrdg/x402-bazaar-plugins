@@ -51,4 +51,4 @@ buys or approves any Base token.
   and runs with zero x402 dependencies.
 - **Base mainnet** (`eip155:8453`), settled in USDC.
 
-Part of [x402 Bazaar](https://402.com.tr) — 230+ pay-per-call APIs for AI agents on Base + NEAR. MIT licensed.
+Part of [x402 Bazaar](https://402.com.tr) — 250+ pay-per-call APIs for AI agents on Base, Arbitrum, Solana, Robinhood Chain & NEAR. MIT licensed.

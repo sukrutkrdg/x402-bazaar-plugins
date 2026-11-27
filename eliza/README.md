@@ -36,4 +36,4 @@ const character = {
 Then: *"Is 0x4ed4E862860beD51a9570b96d89aF5E1B0Efefed safe to buy?"* →
 `TOKEN_VERDICT_CHECK` runs and replies with the verdict.
 
-Part of [x402 Bazaar](https://402.com.tr) — 230+ pay-per-call APIs for AI agents on Base + NEAR. MIT licensed.
+Part of [x402 Bazaar](https://402.com.tr) — 250+ pay-per-call APIs for AI agents on Base, Arbitrum, Solana, Robinhood Chain & NEAR. MIT licensed.

@@ -45,4 +45,4 @@ await tokenVerdict("0x912CE5…E6548", { chain: "arbitrum" });            // Arb
 Free tier = 1 call/token/day per IP. At volume, buy a credit pack once and pass
 `creditToken` — no per-call signature, no wallet in your hot path. MIT licensed.
 
-Part of [x402 Bazaar](https://402.com.tr) — 240+ pay-per-call APIs for AI agents.
+Part of [x402 Bazaar](https://402.com.tr) — 250+ pay-per-call APIs for AI agents on Base, Arbitrum, Solana, Robinhood Chain & NEAR.
