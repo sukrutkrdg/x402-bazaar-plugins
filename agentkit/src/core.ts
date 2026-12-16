@@ -231,3 +231,34 @@ export function approveCalldata(spender: string, amount: bigint): `0x${string}` 
   const word = (hex: string) => hex.replace(/^0x/, "").toLowerCase().padStart(64, "0");
   return `${APPROVE_SELECTOR}${word(spender)}${word(amount.toString(16))}` as `0x${string}`;
 }
+
+/** Contracts a Base swap may target: 0x's AllowanceHolder, or LCX Liberty DEX's router / fee contract. */
+export const SWAP_TARGETS = new Set([
+  "0x0000000000001ff3684f28c67538d4d072c22734", // 0x AllowanceHolder
+  "0x0000000000b1ae06c96ab73ff4360d7aeaab56f0", // LCX Liberty DEX router
+  "0xa21cc8129ac9ed88435c67b889f66c0279bf63ce", // LCX Liberty DEX fee contract
+]);
+const NATIVE_ETH = "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
+
+/**
+ * Check a base-swap answer before the wallet signs it: it must target a known
+ * swap contract, approve only that contract for the token sold, send ETH only
+ * when selling ETH, and sell exactly the amount asked. Throws on any mismatch.
+ */
+export function assertSafeBaseSwap(q: BaseSwapQuote, requestedAmount: string): void {
+  const to = q.transaction.to.toLowerCase();
+  if (!SWAP_TARGETS.has(to)) throw new Error(`refusing: swap transaction targets ${q.transaction.to}, not a known swap contract`);
+  if (q.transaction.chainId && Number(q.transaction.chainId) !== 8453) throw new Error("refusing: not a Base transaction");
+  if (q.needsApproval) {
+    if (q.needsApproval.spender.toLowerCase() !== to) throw new Error(`refusing: approval spender ${q.needsApproval.spender} is not the swap contract`);
+    if (q.needsApproval.token.toLowerCase() !== q.sell.address.toLowerCase()) throw new Error("refusing: approval is for a different token than the one sold");
+  }
+  const value = BigInt(q.transaction.value || "0");
+  const sellingEth = q.sell.address.toLowerCase() === NATIVE_ETH;
+  if (!sellingEth && value !== 0n) throw new Error("refusing: an ERC-20 sell must not send ETH");
+  if (sellingEth && value !== BigInt(q.sell.amountBaseUnits)) throw new Error("refusing: ETH sent does not match the amount sold");
+  const x = Number(q.sell.amount), y = Number(requestedAmount);
+  if (!(Number.isFinite(x) && Number.isFinite(y) && Math.abs(x - y) <= Math.max(1e-9, Math.abs(y) * 1e-9))) {
+    throw new Error(`refusing: quote sells ${q.sell.amount}, not the ${requestedAmount} requested`);
+  }
+}

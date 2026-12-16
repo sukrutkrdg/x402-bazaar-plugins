@@ -4,6 +4,7 @@ import {
   CrossChainSwapSchema,
   TokenVerdictSchema,
   approveCalldata,
+  assertSafeBaseSwap,
   getTokenVerdict,
   paidFetchForSigner,
   requestBaseSwap,
@@ -77,6 +78,11 @@ export class X402BazaarActionProvider extends ActionProvider<WalletProvider> {
 
     let q = await requestBaseSwap(args, taker, pay);
     if ("error" in q) return JSON.stringify(q);
+    try {
+      assertSafeBaseSwap(q, args.amount);
+    } catch (e) {
+      return JSON.stringify({ error: "unsafe_quote", message: (e as Error).message });
+    }
     if (q.insufficientBalance) {
       return JSON.stringify({ error: "insufficient_balance", message: `This wallet holds less than ${q.sell.amount} ${q.sell.symbol}.` });
     }
@@ -91,6 +97,12 @@ export class X402BazaarActionProvider extends ActionProvider<WalletProvider> {
       // Quotes are short-lived and the allowance is now set: take a fresh one.
       q = await requestBaseSwap(args, taker, pay);
       if ("error" in q) return JSON.stringify({ ...q, approvalTx });
+      if (q.needsApproval) return JSON.stringify({ error: "approval_not_registered", approvalTx, message: "The approval did not register; nothing was swapped." });
+      try {
+        assertSafeBaseSwap(q, args.amount);
+      } catch (e) {
+        return JSON.stringify({ error: "unsafe_quote", approvalTx, message: (e as Error).message });
+      }
     }
 
     const tx = q.transaction;
