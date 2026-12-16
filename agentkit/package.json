@@ -1,7 +1,7 @@
 {
   "name": "x402-bazaar-agentkit",
-  "version": "0.2.0",
-  "description": "Coinbase AgentKit action provider for x402 Bazaar — pre-trade token-verdict (SAFE/CAUTION/AVOID) for any Base token, paid per call over x402.",
+  "version": "0.3.0",
+  "description": "Coinbase AgentKit action provider for x402 Bazaar — pre-trade token-verdict (SAFE/CAUTION/AVOID) for Base, Arbitrum and Solana tokens, plus best-route swaps on Base and cross-chain swaps, paid per call over x402.",
   "license": "MIT",
   "type": "module",
   "main": "./dist/index.js",
@@ -32,7 +32,11 @@
     "token-verdict",
     "ai-agents",
     "usdc",
-    "pre-trade"
+    "pre-trade",
+    "swap",
+    "dex-aggregator",
+    "cross-chain",
+    "trading"
   ],
   "homepage": "https://402.com.tr",
   "repository": {

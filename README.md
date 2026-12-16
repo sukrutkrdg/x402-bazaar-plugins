@@ -5,6 +5,19 @@ Drop-in tools that give any AI agent — or any trading bot — the
 check (SAFE / CAUTION / AVOID) for any **Base, Solana or Arbitrum** token, paid per
 call over [x402](https://x402.org) or via a free daily call.
 
+**Check, then swap.** The plugins also let an agent *act* on the verdict: swap on
+Base at the best DEX route (Uniswap, Aerodrome, Balancer, Curve and more; an
+unknown token is sellability-checked and a honeypot refused), or cross-chain
+through NEAR Intents. AgentKit executes the swap from the agent's own wallet;
+LangChain and CrewAI return a ready-to-sign transaction. $0.01 USDC per quote
+over x402; funds never pass through us.
+
+| Tool | AgentKit | LangChain | CrewAI |
+|---|---|---|---|
+| Pre-trade verdict (Base, Arbitrum, Solana) | `token_verdict_check` | `token_verdict` | `TokenVerdictTool` |
+| Swap on Base | `base_swap` (executes) | `base_swap` (ready-to-sign) | `BaseSwapTool` (ready-to-sign) |
+| Cross-chain swap (NEAR Intents) | `cross_chain_swap` | `cross_chain_swap` | `CrossChainSwapTool` |
+
 **Any Node bot (no framework):** [`x402-bazaar-verdict`](./sdk) — one line:
 ```ts
 import { isSafeToTrade } from "x402-bazaar-verdict";

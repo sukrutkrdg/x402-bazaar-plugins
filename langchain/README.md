@@ -30,6 +30,20 @@ from langchain.agents import create_tool_calling_agent
 agent = create_tool_calling_agent(llm, [token_verdict, ...], prompt)
 ```
 
+### Swaps: check, then swap
+
+```python
+from langchain_x402bazaar import token_verdict, base_swap, cross_chain_swap_tool
+
+tools = [token_verdict, base_swap, cross_chain_swap_tool]
+```
+
+`base_swap` returns a ready-to-sign Base swap for the `taker` wallet (best route
+across Base DEXes, approval step if needed, minimum out, fees); an unknown token is
+sellability-checked first and a honeypot refused. `cross_chain_swap` returns a NEAR
+Intents deposit address for any-chain swaps. Both cost $0.01 USDC per quote over x402,
+so set `X402_EVM_PRIVATE_KEY` and install the `pay` extra. Funds never pass through us.
+
 ### Paying per call
 
 Set a funded EVM wallet (USDC on Base) and install the `pay` extra:

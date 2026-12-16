@@ -43,6 +43,22 @@ const tools = await getLangChainTools(agentKit);
 The agent can now call `token_verdict_check({ address, amountUsd? })` before it
 buys or approves any Base token.
 
+## Swaps
+
+Two more actions, paid by the AgentKit wallet itself over x402 ($0.01 USDC per
+quote, no separate key; install `@x402/fetch @x402/core @x402/evm`):
+
+- `base_swap` — swap on Base at the best route across Base DEXes. Approves the
+  exact amount if needed, sends the swap from the agent's wallet and returns the
+  tx hash. Buying an unknown token runs a sellability check first; a honeypot is
+  refused. Pair it with `token_verdict_check`: check, then swap.
+- `cross_chain_swap` — a binding NEAR Intents quote with a deposit address
+  (NEAR, Base, Ethereum, Arbitrum, Solana, Bitcoin…).
+
+```
+"Check 0x4ed4…efed, and if it is SAFE, swap 25 USDC into it."
+```
+
 ## Notes
 
 - **Free by default.** With no wallet config the action uses the free daily call.

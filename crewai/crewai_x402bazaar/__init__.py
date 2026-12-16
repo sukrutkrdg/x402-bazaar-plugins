@@ -1,4 +1,4 @@
-from .tool import TokenVerdictTool, TokenVerdictInput
+from .tool import TokenVerdictTool, BaseSwapTool, CrossChainSwapTool, TokenVerdictInput, BaseSwapInput, CrossChainSwapInput
 
-__all__ = ["TokenVerdictTool", "TokenVerdictInput"]
-__version__ = "0.1.0"
+__all__ = ["TokenVerdictTool", "BaseSwapTool", "CrossChainSwapTool", "TokenVerdictInput", "BaseSwapInput", "CrossChainSwapInput"]
+__version__ = "0.3.0"

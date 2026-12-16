@@ -1,9 +1,18 @@
-import { ActionProvider, CreateAction, type Network, type WalletProvider } from "@coinbase/agentkit";
+import { ActionProvider, CreateAction, EvmWalletProvider, type Network, type WalletProvider } from "@coinbase/agentkit";
 import {
+  BaseSwapSchema,
+  CrossChainSwapSchema,
   TokenVerdictSchema,
+  approveCalldata,
   getTokenVerdict,
+  paidFetchForSigner,
+  requestBaseSwap,
+  requestCrossChainSwap,
+  type BaseSwapArgs,
+  type CrossChainSwapArgs,
   type TokenVerdictArgs,
   type X402BazaarOptions,
+  type X402Signer,
 } from "./core.js";
 
 export * from "./core.js";
@@ -11,8 +20,14 @@ export * from "./core.js";
 /**
  * Coinbase AgentKit action provider for x402 Bazaar.
  *
- * Exposes `token_verdict_check` — a pre-trade SAFE / CAUTION / AVOID verdict for
- * any Base ERC-20, paid per call over x402 ($0.03 USDC) or via a free daily call.
+ * - `token_verdict_check`: a pre-trade SAFE / CAUTION / AVOID verdict for a Base,
+ *   Arbitrum or Solana token ($0.03 over x402, or a free daily call).
+ * - `base_swap`: swap on Base at the best DEX route, executed from the AgentKit
+ *   wallet (approval included). An unknown token is sellability-checked first.
+ * - `cross_chain_swap`: a NEAR Intents quote with a deposit address, any chain.
+ *
+ * Swaps are paid with the AgentKit wallet itself ($0.01 USDC per quote over
+ * x402); no separate key is needed.
  */
 export class X402BazaarActionProvider extends ActionProvider<WalletProvider> {
   private readonly opts: X402BazaarOptions;
@@ -35,6 +50,87 @@ export class X402BazaarActionProvider extends ActionProvider<WalletProvider> {
   })
   async tokenVerdictCheck(_walletProvider: WalletProvider, args: TokenVerdictArgs): Promise<string> {
     return getTokenVerdict(args, this.opts);
+  }
+
+  @CreateAction({
+    name: "base_swap",
+    description:
+      "Swap tokens on Base from this wallet at the best route across Base DEXes (Uniswap, Aerodrome, Balancer, Curve and more). " +
+      "Name tokens as ETH, USDC, WETH, cbBTC, AERO, DAI, EURC, cbETH or a 0x address. Buying an unknown token runs a " +
+      "sellability check first and refuses a honeypot. Approves the exact amount if needed, then sends the swap and " +
+      "returns the transaction hash. Run token_verdict_check first for any token you do not know. " +
+      "Costs $0.01 USDC per quote over x402 (paid by this wallet) plus a small swap fee included in the quote.",
+    schema: BaseSwapSchema,
+  })
+  async baseSwap(walletProvider: WalletProvider, args: BaseSwapArgs): Promise<string> {
+    if (!(walletProvider instanceof EvmWalletProvider)) {
+      return JSON.stringify({ error: "unsupported_wallet", message: "base_swap needs an EVM wallet on Base." });
+    }
+    const wp = walletProvider;
+    const net = wp.getNetwork();
+    if (net.chainId && net.chainId !== "8453") {
+      return JSON.stringify({ error: "wrong_network", message: `base_swap runs on Base (8453); this wallet is on ${net.networkId ?? net.chainId}.` });
+    }
+    const taker = wp.getAddress() as `0x${string}`;
+    const signer: X402Signer = { address: taker, signTypedData: (m) => wp.signTypedData(m) };
+    const pay = await paidFetchForSigner(signer);
+
+    let q = await requestBaseSwap(args, taker, pay);
+    if ("error" in q) return JSON.stringify(q);
+    if (q.insufficientBalance) {
+      return JSON.stringify({ error: "insufficient_balance", message: `This wallet holds less than ${q.sell.amount} ${q.sell.symbol}.` });
+    }
+
+    let approvalTx: string | undefined;
+    if (q.needsApproval) {
+      approvalTx = await wp.sendTransaction({
+        to: q.needsApproval.token as `0x${string}`,
+        data: approveCalldata(q.needsApproval.spender, BigInt(q.sell.amountBaseUnits)),
+      });
+      await wp.waitForTransactionReceipt(approvalTx as `0x${string}`);
+      // Quotes are short-lived and the allowance is now set: take a fresh one.
+      q = await requestBaseSwap(args, taker, pay);
+      if ("error" in q) return JSON.stringify({ ...q, approvalTx });
+    }
+
+    const tx = q.transaction;
+    const hash = await wp.sendTransaction({
+      to: tx.to as `0x${string}`,
+      data: tx.data as `0x${string}`,
+      value: BigInt(tx.value || "0"),
+      ...(tx.gas ? { gas: BigInt(tx.gas) } : {}),
+    });
+    const receipt = await wp.waitForTransactionReceipt(hash);
+    const ok = !receipt || receipt.status === "success" || receipt.status === 1;
+    return JSON.stringify({
+      status: ok ? "swapped" : "reverted",
+      sold: `${q.sell.amount} ${q.sell.symbol}`,
+      expected: q.buy.amount ? `${q.buy.amount} ${q.buy.symbol}` : null,
+      minimum: q.buy.minAmount ? `${q.buy.minAmount} ${q.buy.symbol}` : null,
+      router: q.router,
+      approvalTx,
+      txHash: hash,
+      explorer: `https://basescan.org/tx/${hash}`,
+      ...(ok ? {} : { message: "The swap reverted (price moved beyond slippage). Only gas was spent; try again." }),
+    });
+  }
+
+  @CreateAction({
+    name: "cross_chain_swap",
+    description:
+      "Get a binding cross-chain swap through NEAR Intents (NEAR, Base, Ethereum, Arbitrum, Solana, Bitcoin and more). " +
+      "Returns a one-time deposit address: send exactly the quoted amount there before the deadline and the output " +
+      "arrives at the recipient, or is refunded to refundTo. Funds never pass through x402 Bazaar. " +
+      "Costs $0.01 USDC over x402, paid by this wallet on Base.",
+    schema: CrossChainSwapSchema,
+  })
+  async crossChainSwap(walletProvider: WalletProvider, args: CrossChainSwapArgs): Promise<string> {
+    if (!(walletProvider instanceof EvmWalletProvider)) {
+      return JSON.stringify({ error: "unsupported_wallet", message: "Paying for cross_chain_swap needs an EVM wallet with USDC on Base." });
+    }
+    const wp = walletProvider;
+    const pay = await paidFetchForSigner({ address: wp.getAddress() as `0x${string}`, signTypedData: (m) => wp.signTypedData(m) });
+    return requestCrossChainSwap(args, pay);
   }
 
   supportsNetwork(network: Network): boolean {

@@ -53,6 +53,28 @@ async function dynImport(name: string): Promise<any> {
   return import(name);
 }
 
+/** Anything that can sign x402's EIP-3009 typed data: a viem account or an AgentKit EVM wallet. */
+export interface X402Signer {
+  readonly address: `0x${string}`;
+  signTypedData(message: { domain: Record<string, unknown>; types: Record<string, unknown>; primaryType: string; message: Record<string, unknown> }): Promise<`0x${string}`>;
+}
+
+/** An x402-paying fetch for a given signer, or null if the x402 client packages are missing. */
+export async function paidFetchForSigner(signer: X402Signer): Promise<typeof fetch | null> {
+  try {
+    const [fetchMod, coreMod, evmMod] = await Promise.all([
+      dynImport("@x402/fetch"),
+      dynImport("@x402/core/client"),
+      dynImport("@x402/evm/exact/client"),
+    ]);
+    const client = new coreMod.x402Client();
+    client.register("eip155:*", new evmMod.ExactEvmScheme(signer));
+    return fetchMod.wrapFetchWithPayment(fetch, client) as typeof fetch;
+  } catch {
+    return null;
+  }
+}
+
 async function buildPaidFetch(opts: X402BazaarOptions): Promise<typeof fetch | null> {
   if (!opts.enablePayment || !opts.evmPrivateKey) return null;
   try {
@@ -119,4 +141,93 @@ export async function getTokenVerdict(
   const json: any = await res.json();
   // Free tier wraps the result in { data }; the paid x402 call returns it raw.
   return JSON.stringify(json.data ?? json);
+}
+
+
+// ---------------------------------------------------------------- swaps
+
+export const BaseSwapSchema = z.object({
+  sell: z.string().min(1).describe("Token to sell: a symbol (ETH, USDC, WETH, cbBTC, AERO, DAI, EURC, cbETH) or a Base 0x… address"),
+  buy: z.string().min(1).describe("Token to buy: a symbol or a Base 0x… address. An unknown token gets a sellability check first; a honeypot is refused."),
+  amount: z.string().regex(/^\d*\.?\d+$/, "A positive decimal amount, e.g. 25 or 0.01").describe("Amount of the sell token, in whole units (e.g. 25 = 25 USDC)"),
+  slippageBps: z.number().int().min(1).max(1000).optional().describe("Max slippage in basis points (default 100 = 1%)"),
+  force: z.boolean().optional().describe("Quote a token that failed the sellability check anyway. Leave unset unless the user insists."),
+});
+export type BaseSwapArgs = z.infer<typeof BaseSwapSchema>;
+
+export const CrossChainSwapSchema = z.object({
+  from: z.string().min(1).describe("Asset you pay with, e.g. USDC (NEAR), USDC@base, ETH@eth, SOL@sol, BTC@btc"),
+  to: z.string().min(1).describe("Asset you want, same notation, e.g. NEAR, USDC@sol, ETH@base"),
+  amount: z.string().regex(/^\d*\.?\d+$/).describe("Amount of the paying asset, in whole units"),
+  recipient: z.string().min(2).describe("Receiving address on the destination chain"),
+  refundTo: z.string().min(2).describe("Your address on the origin chain, used only if the swap cannot complete"),
+  slippageBps: z.number().int().min(1).max(1000).optional(),
+});
+export type CrossChainSwapArgs = z.infer<typeof CrossChainSwapSchema>;
+
+/** The parts of a base-swap response the swap flow uses. */
+export interface BaseSwapQuote {
+  router?: string;
+  sell: { symbol: string; address: string; amount: string; amountBaseUnits: string };
+  buy: { symbol: string; amount: string | null; minAmount: string | null };
+  fees?: Record<string, unknown>;
+  needsApproval: { token: string; spender: string } | null;
+  insufficientBalance?: boolean;
+  tokenSafety?: unknown;
+  transaction: { chainId: number; to: string; data: string; value: string; gas: string | null };
+  steps?: string[];
+}
+
+/**
+ * Ask base-swap ($0.01 over x402) for a ready-to-sign Base swap for `taker`.
+ * Returns the quote, or an { error } object an agent can read.
+ */
+export async function requestBaseSwap(
+  args: BaseSwapArgs,
+  taker: string,
+  paidFetch: typeof fetch | null,
+): Promise<BaseSwapQuote | { error: string; [k: string]: unknown }> {
+  const p = BaseSwapSchema.parse(args);
+  const qs = new URLSearchParams({ sell: p.sell, buy: p.buy, amount: p.amount, taker });
+  if (p.slippageBps) qs.set("slippage", String(p.slippageBps));
+  if (p.force) qs.set("force", "1");
+  if (!paidFetch) {
+    return {
+      error: "payment_required",
+      message:
+        "base-swap costs $0.01 USDC per quote over x402 (settles on Base). Install @x402/fetch, @x402/core and @x402/evm " +
+        "so the wallet can pay, or set enablePayment + evmPrivateKey.",
+    };
+  }
+  const res = await paidFetch(`${BASE_URL}/base-swap?${qs}`, { method: "GET" });
+  const body: any = await res.json().catch(() => ({}));
+  if (res.status === 402) return { error: "payment_required", message: "The x402 payment did not go through. Does the wallet hold USDC on Base?" };
+  if (!res.ok) return { error: "swap_refused", status: res.status, message: body.error || body.message || `HTTP ${res.status}` };
+  const q = (body.data ?? body) as BaseSwapQuote;
+  if (!q?.transaction?.to) return { error: "no_transaction", message: "base-swap returned no transaction", body };
+  return q;
+}
+
+/** A NEAR Intents cross-chain swap: a binding quote with a deposit address ($0.01 over x402). */
+export async function requestCrossChainSwap(args: CrossChainSwapArgs, paidFetch: typeof fetch | null): Promise<string> {
+  const p = CrossChainSwapSchema.parse(args);
+  const qs = new URLSearchParams({ from: p.from, to: p.to, amount: p.amount, recipient: p.recipient, refundTo: p.refundTo });
+  if (p.slippageBps) qs.set("slippage", String(p.slippageBps));
+  if (!paidFetch) {
+    return JSON.stringify({ error: "payment_required", message: "near-swap costs $0.01 USDC over x402 (settles on Base). Enable payment to get a binding quote." });
+  }
+  const res = await paidFetch(`${BASE_URL}/near-swap?${qs}`, { method: "GET" });
+  const body: any = await res.json().catch(() => ({}));
+  if (!res.ok) return JSON.stringify({ error: res.status === 402 ? "payment_required" : "swap_refused", status: res.status, message: body.error || body.message });
+  return JSON.stringify({
+    ...(body.data ?? body),
+    next: "Send exactly the deposit amount to the deposit address before the deadline from your own wallet; track it with near-swap-status.",
+  });
+}
+
+const APPROVE_SELECTOR = "0x095ea7b3";
+/** ERC-20 approve(spender, amount) calldata, without a viem dependency. */
+export function approveCalldata(spender: string, amount: bigint): `0x${string}` {
+  const word = (hex: string) => hex.replace(/^0x/, "").toLowerCase().padStart(64, "0");
+  return `${APPROVE_SELECTOR}${word(spender)}${word(amount.toString(16))}` as `0x${string}`;
 }

@@ -110,3 +110,102 @@ class TokenVerdictTool(BaseTool):
         r.raise_for_status()
         body = r.json()
         return body.get("data", body) if isinstance(body, dict) else body
+
+
+# ---------------------------------------------------------------- swaps
+
+_SWAP_NEEDS_PAYMENT = (
+    "Swaps cost $0.01 USDC per quote over x402 (settles on Base). Set "
+    "X402_EVM_PRIVATE_KEY (a wallet with USDC on Base) and install the `pay` extra."
+)
+
+
+class BaseSwapInput(BaseModel):
+    sell: str = Field(..., description="Token to sell: ETH, USDC, WETH, cbBTC, AERO, DAI, EURC, cbETH or a Base 0x… address.")
+    buy: str = Field(..., description="Token to buy: a symbol or a Base 0x… address. An unknown token is sellability-checked first; a honeypot is refused.")
+    amount: str = Field(..., pattern=r"^\d*\.?\d+$", description="Amount of the sell token in whole units, e.g. '25' for 25 USDC.")
+    taker: str = Field(..., pattern=r"^0x[a-fA-F0-9]{40}$", description="The wallet that will sign and send the swap.")
+    slippage_bps: Optional[int] = Field(None, ge=1, le=1000, description="Max slippage in basis points (default 100 = 1%).")
+
+
+class CrossChainSwapInput(BaseModel):
+    from_asset: str = Field(..., description="Asset you pay with, e.g. USDC (NEAR), USDC@base, ETH@eth, SOL@sol, BTC@btc.")
+    to_asset: str = Field(..., description="Asset you want, same notation, e.g. NEAR, USDC@sol, ETH@base.")
+    amount: str = Field(..., pattern=r"^\d*\.?\d+$", description="Amount of the paying asset in whole units.")
+    recipient: str = Field(..., description="Receiving address on the destination chain.")
+    refund_to: str = Field(..., description="Your address on the origin chain, used only if the swap cannot complete.")
+    slippage_bps: Optional[int] = Field(None, ge=1, le=1000)
+
+
+def _paid_get(endpoint: str, params: dict) -> dict:
+    session = _paid_session()
+    if session is None:
+        return {"error": "payment_required", "message": _SWAP_NEEDS_PAYMENT}
+    try:
+        with session as s:
+            r = s.get(f"{BASE_URL}/{endpoint}", params=params, timeout=60)
+    except Exception as e:
+        return {"error": "request_failed", "message": str(e)}
+    try:
+        body = r.json()
+    except Exception:
+        body = {}
+    if r.status_code == 402:
+        return {"error": "payment_required", "message": "The x402 payment did not go through. Does the wallet hold USDC on Base?"}
+    if not r.ok:
+        return {"error": "swap_refused", "status": r.status_code, "message": body.get("error") or body.get("message")}
+    return body.get("data", body) if isinstance(body, dict) else body
+
+
+def base_swap_quote(sell: str, buy: str, amount: str, taker: str, slippage_bps: Optional[int] = None) -> dict:
+    params: dict = {"sell": sell, "buy": buy, "amount": amount, "taker": taker}
+    if slippage_bps:
+        params["slippage"] = slippage_bps
+    q = _paid_get("base-swap", params)
+    if "error" not in q:
+        q["next"] = (
+            "If needsApproval is set, send approve(spender, sell.amountBaseUnits) on the sell token from the taker, "
+            "wait for it, then call this tool again for a fresh quote. Otherwise send `transaction` from the taker on "
+            "Base (chainId 8453) within about a minute."
+        )
+    return q
+
+
+def cross_chain_swap(from_asset: str, to_asset: str, amount: str, recipient: str, refund_to: str, slippage_bps: Optional[int] = None) -> dict:
+    params: dict = {"from": from_asset, "to": to_asset, "amount": amount, "recipient": recipient, "refundTo": refund_to}
+    if slippage_bps:
+        params["slippage"] = slippage_bps
+    q = _paid_get("near-swap", params)
+    if "error" not in q:
+        q["next"] = "Send exactly the deposit amount to the deposit address before the deadline; track it with near-swap-status."
+    return q
+
+
+class BaseSwapTool(BaseTool):
+    name: str = "base_swap"
+    description: str = (
+        "Get a ready-to-sign swap on Base at the best route across Base DEXes "
+        "(Uniswap, Aerodrome, Balancer, Curve and more) for the taker wallet: the "
+        "transaction, the approval step if needed, minimum out, route and fees. "
+        "Buying an unknown token runs a sellability check first and refuses a "
+        "honeypot. Run token_verdict first for any token you do not know. $0.01 "
+        "USDC per quote over x402; funds never pass through x402 Bazaar."
+    )
+    args_schema: Type[BaseModel] = BaseSwapInput
+
+    def _run(self, sell: str, buy: str, amount: str, taker: str, slippage_bps: Optional[int] = None) -> dict:
+        return base_swap_quote(sell, buy, amount, taker, slippage_bps)
+
+
+class CrossChainSwapTool(BaseTool):
+    name: str = "cross_chain_swap"
+    description: str = (
+        "Get a binding cross-chain swap through NEAR Intents (NEAR, Base, "
+        "Ethereum, Arbitrum, Solana, Bitcoin and more): a one-time deposit "
+        "address. Send exactly the quoted amount before the deadline and the "
+        "output arrives at recipient, or is refunded to refund_to. $0.01 USDC over x402."
+    )
+    args_schema: Type[BaseModel] = CrossChainSwapInput
+
+    def _run(self, from_asset: str, to_asset: str, amount: str, recipient: str, refund_to: str, slippage_bps: Optional[int] = None) -> dict:
+        return cross_chain_swap(from_asset, to_asset, amount, recipient, refund_to, slippage_bps)
