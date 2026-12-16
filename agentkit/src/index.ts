@@ -82,7 +82,7 @@ export class X402BazaarActionProvider extends ActionProvider<WalletProvider> {
     let q = await requestBaseSwap(args, taker, pay);
     if ("error" in q) return JSON.stringify(q);
     try {
-      assertSafeBaseSwap(q, args.amount);
+      assertSafeBaseSwap(q, args.amount, taker);
     } catch (e) {
       return JSON.stringify({ error: "unsafe_quote", message: (e as Error).message });
     }
@@ -102,7 +102,7 @@ export class X402BazaarActionProvider extends ActionProvider<WalletProvider> {
       if ("error" in q) return JSON.stringify({ ...q, approvalTx });
       if (q.needsApproval) return JSON.stringify({ error: "approval_not_registered", approvalTx, message: "The approval did not register; nothing was swapped." });
       try {
-        assertSafeBaseSwap(q, args.amount);
+        assertSafeBaseSwap(q, args.amount, taker);
       } catch (e) {
         return JSON.stringify({ error: "unsafe_quote", approvalTx, message: (e as Error).message });
       }
@@ -154,7 +154,7 @@ export class X402BazaarActionProvider extends ActionProvider<WalletProvider> {
     if ("error" in a) return JSON.stringify(a);
     if (a.decision !== "GO" || !a.quote) return JSON.stringify({ decision: a.decision, reason: a.reason, verdict: a.verdict, checks: a.checks });
     try {
-      assertSafeBaseSwap(a.quote, args.amount);
+      assertSafeBaseSwap(a.quote, args.amount, taker);
     } catch (e) {
       return JSON.stringify({ error: "unsafe_quote", message: (e as Error).message });
     }
@@ -170,7 +170,7 @@ export class X402BazaarActionProvider extends ActionProvider<WalletProvider> {
       if (a.decision !== "GO" || !a.quote) return JSON.stringify({ decision: a.decision, reason: a.reason, approvalTx });
       if (a.quote.needsApproval) return JSON.stringify({ error: "approval_not_registered", approvalTx });
       try {
-        assertSafeBaseSwap(a.quote, args.amount);
+        assertSafeBaseSwap(a.quote, args.amount, taker);
       } catch (e) {
         return JSON.stringify({ error: "unsafe_quote", approvalTx, message: (e as Error).message });
       }

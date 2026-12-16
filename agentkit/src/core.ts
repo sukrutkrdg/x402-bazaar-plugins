@@ -245,8 +245,14 @@ const NATIVE_ETH = "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
  * swap contract, approve only that contract for the token sold, send ETH only
  * when selling ETH, and sell exactly the amount asked. Throws on any mismatch.
  */
-export function assertSafeBaseSwap(q: BaseSwapQuote, requestedAmount: string): void {
+export function assertSafeBaseSwap(q: BaseSwapQuote, requestedAmount: string, taker?: string): void {
   const to = q.transaction.to.toLowerCase();
+  if (taker) {
+    const t = taker.toLowerCase();
+    const from = (q.transaction as { from?: string }).from;
+    if (from && from.toLowerCase() !== t) throw new Error(`refusing: the swap was built for ${from}, not this wallet`);
+    if (!q.transaction.data.toLowerCase().includes(t.slice(2))) throw new Error("refusing: the swap does not pay out to this wallet");
+  }
   if (!SWAP_TARGETS.has(to)) throw new Error(`refusing: swap transaction targets ${q.transaction.to}, not a known swap contract`);
   if (q.transaction.chainId && Number(q.transaction.chainId) !== 8453) throw new Error("refusing: not a Base transaction");
   if (q.needsApproval) {
