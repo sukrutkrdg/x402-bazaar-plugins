@@ -2,6 +2,9 @@ import { ActionProvider, CreateAction, EvmWalletProvider, type Network, type Wal
 import {
   BaseSwapSchema,
   CrossChainSwapSchema,
+  SafeSwapSchema,
+  requestSafeSwap,
+  type SafeSwapArgs,
   TokenVerdictSchema,
   approveCalldata,
   assertSafeBaseSwap,
@@ -124,6 +127,72 @@ export class X402BazaarActionProvider extends ActionProvider<WalletProvider> {
       txHash: hash,
       explorer: `https://basescan.org/tx/${hash}`,
       ...(ok ? {} : { message: "The swap reverted (price moved beyond slippage). Only gas was spent; try again." }),
+    });
+  }
+
+  @CreateAction({
+    name: "safe_swap",
+    description:
+      "Check, then swap on Base in one step — the safest way to buy a token. x402 Bazaar runs the token verdict on what you buy, " +
+      "applies your rules (minVerdict SAFE|CAUTION|UNKNOWN, maxTradeUsd, maxSlippageBps, allowTokens), and only on GO returns a " +
+      "guarded best-route transaction, which this wallet then approves (if needed) and sends. On STOP nothing is sent and the " +
+      "failed rule is returned. Prefer this over base_swap for any token you do not know. $0.04 USDC per call over x402.",
+    schema: SafeSwapSchema,
+  })
+  async safeSwap(walletProvider: WalletProvider, args: SafeSwapArgs): Promise<string> {
+    if (!(walletProvider instanceof EvmWalletProvider)) {
+      return JSON.stringify({ error: "unsupported_wallet", message: "safe_swap needs an EVM wallet on Base." });
+    }
+    const wp = walletProvider;
+    const net = wp.getNetwork();
+    if (net.chainId && net.chainId !== "8453") {
+      return JSON.stringify({ error: "wrong_network", message: `safe_swap runs on Base (8453); this wallet is on ${net.networkId ?? net.chainId}.` });
+    }
+    const taker = wp.getAddress() as `0x${string}`;
+    const pay = await paidFetchForSigner({ address: taker, signTypedData: (m) => wp.signTypedData(m) });
+    let a = await requestSafeSwap(args, taker, pay);
+    if ("error" in a) return JSON.stringify(a);
+    if (a.decision !== "GO" || !a.quote) return JSON.stringify({ decision: a.decision, reason: a.reason, verdict: a.verdict, checks: a.checks });
+    try {
+      assertSafeBaseSwap(a.quote, args.amount);
+    } catch (e) {
+      return JSON.stringify({ error: "unsafe_quote", message: (e as Error).message });
+    }
+    let approvalTx: string | undefined;
+    if (a.quote.needsApproval) {
+      approvalTx = await wp.sendTransaction({
+        to: a.quote.needsApproval.token as `0x${string}`,
+        data: approveCalldata(a.quote.needsApproval.spender, BigInt(a.quote.sell.amountBaseUnits)),
+      });
+      await wp.waitForTransactionReceipt(approvalTx as `0x${string}`);
+      a = await requestSafeSwap(args, taker, pay);
+      if ("error" in a) return JSON.stringify({ ...a, approvalTx });
+      if (a.decision !== "GO" || !a.quote) return JSON.stringify({ decision: a.decision, reason: a.reason, approvalTx });
+      if (a.quote.needsApproval) return JSON.stringify({ error: "approval_not_registered", approvalTx });
+      try {
+        assertSafeBaseSwap(a.quote, args.amount);
+      } catch (e) {
+        return JSON.stringify({ error: "unsafe_quote", approvalTx, message: (e as Error).message });
+      }
+    }
+    const tx = a.quote.transaction;
+    const hash = await wp.sendTransaction({
+      to: tx.to as `0x${string}`,
+      data: tx.data as `0x${string}`,
+      value: BigInt(tx.value || "0"),
+      ...(tx.gas ? { gas: BigInt(tx.gas) } : {}),
+    });
+    const receipt = await wp.waitForTransactionReceipt(hash);
+    const ok = !receipt || receipt.status === "success" || receipt.status === 1;
+    return JSON.stringify({
+      decision: "GO",
+      status: ok ? "swapped" : "reverted",
+      verdict: a.verdict,
+      sold: `${a.quote.sell.amount} ${a.quote.sell.symbol}`,
+      expected: a.quote.buy.amount ? `${a.quote.buy.amount} ${a.quote.buy.symbol}` : null,
+      approvalTx,
+      txHash: hash,
+      explorer: `https://basescan.org/tx/${hash}`,
     });
   }
 

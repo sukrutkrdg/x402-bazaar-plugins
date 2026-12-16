@@ -262,3 +262,39 @@ export function assertSafeBaseSwap(q: BaseSwapQuote, requestedAmount: string): v
     throw new Error(`refusing: quote sells ${q.sell.amount}, not the ${requestedAmount} requested`);
   }
 }
+
+// ---------------------------------------------------------------- safe swap
+
+export const SafeSwapSchema = BaseSwapSchema.omit({ force: true }).extend({
+  minVerdict: z.enum(["SAFE", "CAUTION", "UNKNOWN"]).optional().describe("Weakest verdict you accept on the token bought (default CAUTION: AVOID and UNKNOWN are refused)"),
+  maxTradeUsd: z.number().positive().optional().describe("Largest trade in USD (known when selling a stablecoin)"),
+  maxSlippageBps: z.number().int().min(1).max(1000).optional().describe("Largest slippage you accept, in bps"),
+  allowTokens: z.array(z.string()).optional().describe("Only trade these tokens (symbols or 0x addresses)"),
+});
+export type SafeSwapArgs = z.infer<typeof SafeSwapSchema>;
+
+export interface SafeSwapAnswer {
+  decision: "GO" | "STOP";
+  reason: string;
+  verdict?: unknown;
+  checks?: unknown;
+  quote?: BaseSwapQuote;
+  transaction: BaseSwapQuote["transaction"] | null;
+}
+
+/** Ask safe-swap ($0.04 over x402): verdict + policy + guarded best-route Base swap in one call. */
+export async function requestSafeSwap(args: SafeSwapArgs, taker: string, paidFetch: typeof fetch | null): Promise<SafeSwapAnswer | { error: string; [k: string]: unknown }> {
+  const p = SafeSwapSchema.parse(args);
+  const qs = new URLSearchParams({ sell: p.sell, buy: p.buy, amount: p.amount, taker });
+  if (p.slippageBps) qs.set("slippage", String(p.slippageBps));
+  if (p.minVerdict) qs.set("minVerdict", p.minVerdict);
+  if (p.maxTradeUsd) qs.set("maxTradeUsd", String(p.maxTradeUsd));
+  if (p.maxSlippageBps) qs.set("maxSlippageBps", String(p.maxSlippageBps));
+  if (p.allowTokens?.length) qs.set("allowTokens", p.allowTokens.join(","));
+  if (!paidFetch) return { error: "payment_required", message: "safe-swap costs $0.04 USDC per call over x402 (settles on Base)." };
+  const res = await paidFetch(`${BASE_URL}/safe-swap?${qs}`, { method: "GET" });
+  const body: any = await res.json().catch(() => ({}));
+  if (res.status === 402) return { error: "payment_required", message: "The x402 payment did not go through. Does the wallet hold USDC on Base?" };
+  if (!res.ok) return { error: "swap_refused", status: res.status, message: body.error || body.message || `HTTP ${res.status}` };
+  return (body.data ?? body) as SafeSwapAnswer;
+}

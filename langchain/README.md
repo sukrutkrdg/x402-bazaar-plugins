@@ -32,10 +32,14 @@ agent = create_tool_calling_agent(llm, [token_verdict, ...], prompt)
 
 ### Swaps: check, then swap
 
-```python
-from langchain_x402bazaar import token_verdict, base_swap, cross_chain_swap_tool
+`safe_swap` is the one to reach for: verdict on the token bought, your rules
+(`min_verdict`, `max_trade_usd`, `max_slippage_bps`, `allow_tokens`), then a guarded
+best-route transaction on Base or Solana — GO, or STOP with the reason ($0.04).
 
-tools = [token_verdict, base_swap, cross_chain_swap_tool]
+```python
+from langchain_x402bazaar import token_verdict, safe_swap, base_swap, cross_chain_swap_tool
+
+tools = [token_verdict, safe_swap, base_swap, cross_chain_swap_tool]
 ```
 
 `base_swap` returns a ready-to-sign Base swap for the `taker` wallet (best route

@@ -32,10 +32,14 @@ analyst = Agent(
 
 ### Swaps: check, then swap
 
-```python
-from crewai_x402bazaar import TokenVerdictTool, BaseSwapTool, CrossChainSwapTool
+`safe_swap` is the one to reach for: verdict on the token bought, your rules
+(`min_verdict`, `max_trade_usd`, `max_slippage_bps`, `allow_tokens`), then a guarded
+best-route transaction on Base or Solana — GO, or STOP with the reason ($0.04).
 
-tools = [TokenVerdictTool(), BaseSwapTool(), CrossChainSwapTool()]
+```python
+from crewai_x402bazaar import TokenVerdictTool, SafeSwapTool, BaseSwapTool, CrossChainSwapTool
+
+tools = [TokenVerdictTool(), SafeSwapTool(), BaseSwapTool(), CrossChainSwapTool()]
 ```
 
 `base_swap` returns a ready-to-sign Base swap for the `taker` wallet (best route

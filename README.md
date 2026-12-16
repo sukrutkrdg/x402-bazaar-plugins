@@ -10,11 +10,14 @@ Base at the best DEX route (Uniswap, Aerodrome, Balancer, Curve and more; an
 unknown token is sellability-checked and a honeypot refused), or cross-chain
 through NEAR Intents. AgentKit executes the swap from the agent's own wallet;
 LangChain and CrewAI return a ready-to-sign transaction. $0.01 USDC per quote
-over x402; funds never pass through us.
+over x402; funds never pass through us. `safe_swap` does it all in one call: verdict,
+your rules (minVerdict, maxTradeUsd, maxSlippageBps, allowTokens) and a guarded
+transaction — GO or STOP with the reason ($0.04).
 
 | Tool | AgentKit | LangChain | CrewAI |
 |---|---|---|---|
 | Pre-trade verdict (Base, Arbitrum, Solana) | `token_verdict_check` | `token_verdict` | `TokenVerdictTool` |
+| **Check, then swap** in one call (Base + Solana, your rules, guarded tx) | `safe_swap` (executes, Base) | `safe_swap` | `SafeSwapTool` |
 | Swap on Base | `base_swap` (executes) | `base_swap` (ready-to-sign) | `BaseSwapTool` (ready-to-sign) |
 | Cross-chain swap (NEAR Intents) | `cross_chain_swap` | `cross_chain_swap` | `CrossChainSwapTool` |
 

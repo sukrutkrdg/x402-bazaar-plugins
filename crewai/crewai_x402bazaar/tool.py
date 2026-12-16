@@ -6,7 +6,7 @@ installed), it pays $0.03 USDC per call over x402 on Base instead.
 """
 
 import os
-from typing import Optional, Type
+from typing import List, Optional, Type
 
 import requests
 from pydantic import BaseModel, Field
@@ -115,7 +115,7 @@ class TokenVerdictTool(BaseTool):
 # ---------------------------------------------------------------- swaps
 
 _SWAP_NEEDS_PAYMENT = (
-    "Swaps cost $0.01 USDC per quote over x402 (settles on Base). Set "
+    "Swaps cost $0.01–$0.04 USDC per call over x402 (settles on Base). Set "
     "X402_EVM_PRIVATE_KEY (a wallet with USDC on Base) and install the `pay` extra."
 )
 
@@ -209,3 +209,60 @@ class CrossChainSwapTool(BaseTool):
 
     def _run(self, from_asset: str, to_asset: str, amount: str, recipient: str, refund_to: str, slippage_bps: Optional[int] = None) -> dict:
         return cross_chain_swap(from_asset, to_asset, amount, recipient, refund_to, slippage_bps)
+
+
+# ---------------------------------------------------------------- safe swap (check, then swap)
+
+class SafeSwapInput(BaseModel):
+    sell: str = Field(..., description="Token to sell: a symbol (Base: ETH, USDC, WETH, cbBTC, AERO…; Solana: SOL, USDC, USDT) or a token address / mint.")
+    buy: str = Field(..., description="Token to buy: a symbol or a token address / mint. Its verdict is checked first.")
+    amount: str = Field(..., pattern=r"^\d*\.?\d+$", description="Amount of the sell token in whole units.")
+    taker: str = Field(..., description="The wallet that will sign: a 0x address on Base, or a base58 address on Solana.")
+    chain: Optional[str] = Field(None, description="'base' (default for a 0x taker) or 'solana' (default for a base58 taker).")
+    min_verdict: Optional[str] = Field(None, description="Weakest verdict accepted: SAFE, CAUTION (default) or UNKNOWN.")
+    max_trade_usd: Optional[float] = Field(None, gt=0, description="Largest trade in USD (known when selling a stablecoin).")
+    max_slippage_bps: Optional[int] = Field(None, ge=1, le=1000, description="Largest slippage accepted, in bps.")
+    allow_tokens: Optional[List[str]] = Field(None, description="Only trade these tokens (symbols or addresses).")
+    slippage_bps: Optional[int] = Field(None, ge=1, le=1000)
+
+
+def safe_swap_call(sell: str, buy: str, amount: str, taker: str, chain: Optional[str] = None, min_verdict: Optional[str] = None,
+                   max_trade_usd: Optional[float] = None, max_slippage_bps: Optional[int] = None,
+                   allow_tokens: Optional[List[str]] = None, slippage_bps: Optional[int] = None) -> dict:
+    c = chain or ("base" if taker.startswith("0x") else "solana")
+    endpoint = "sol-safe-swap" if c == "solana" else "safe-swap"
+    params: dict = {"sell": sell, "buy": buy, "amount": amount, "taker": taker}
+    if min_verdict:
+        params["minVerdict"] = min_verdict
+    if max_trade_usd:
+        params["maxTradeUsd"] = max_trade_usd
+    if max_slippage_bps:
+        params["maxSlippageBps"] = max_slippage_bps
+    if allow_tokens:
+        params["allowTokens"] = ",".join(allow_tokens)
+    if slippage_bps:
+        params["slippage"] = slippage_bps
+    r = _paid_get(endpoint, params)
+    if r.get("decision") == "GO":
+        r["next"] = (
+            "Sign and send `transaction` from the taker now (Base: send approval first if quote.needsApproval, then call again; "
+            "Solana: sign the base64 versioned transaction and send before lastValidBlockHeight)."
+        )
+    return r
+
+
+class SafeSwapTool(BaseTool):
+    name: str = "safe_swap"
+    description: str = (
+        "Check, then swap, in one call — the safest way to buy a token on Base or "
+        "Solana. Runs the token verdict on what you buy, applies your rules "
+        "(min_verdict, max_trade_usd, max_slippage_bps, allow_tokens), and only on "
+        "GO returns a guarded best-route transaction to sign. STOP names the failed "
+        "rule and carries no transaction. $0.04 USDC per call over x402."
+    )
+    args_schema: Type[BaseModel] = SafeSwapInput
+
+    def _run(self, sell: str, buy: str, amount: str, taker: str, chain: Optional[str] = None, min_verdict: Optional[str] = None,
+             max_trade_usd: Optional[float] = None, max_slippage_bps: Optional[int] = None,
+             allow_tokens: Optional[List[str]] = None, slippage_bps: Optional[int] = None) -> dict:
+        return safe_swap_call(sell, buy, amount, taker, chain, min_verdict, max_trade_usd, max_slippage_bps, allow_tokens, slippage_bps)
