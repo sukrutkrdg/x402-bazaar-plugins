@@ -34,12 +34,16 @@ analyst = Agent(
 
 `safe_swap` is the one to reach for: verdict on the token bought, your rules
 (`min_verdict`, `max_trade_usd`, `max_slippage_bps`, `allow_tokens`), then a guarded
-best-route transaction on Base or Solana — GO, or STOP with the reason ($0.04).
+best-route transaction on Base, Arbitrum (`chain="arbitrum"`) or Solana — GO, or STOP with the reason ($0.04).
+
+`stock_safe_swap` buys or sells a **Coinbase tokenized stock** (NVDA, AAPL, GOOGL…) on Base,
+checked first, and returns a transaction checked to go only to the LiFi Diamond and pay only
+the taker. **Non-US persons only**: requires `not_us_person=True`; US requests are refused ($0.05).
 
 ```python
-from crewai_x402bazaar import TokenVerdictTool, SafeSwapTool, BaseSwapTool, CrossChainSwapTool
+from crewai_x402bazaar import TokenVerdictTool, SafeSwapTool, StockSafeSwapTool, BaseSwapTool, CrossChainSwapTool
 
-tools = [TokenVerdictTool(), SafeSwapTool(), BaseSwapTool(), CrossChainSwapTool()]
+tools = [TokenVerdictTool(), SafeSwapTool(), StockSafeSwapTool(), BaseSwapTool(), CrossChainSwapTool()]
 ```
 
 `base_swap` returns a ready-to-sign Base swap for the `taker` wallet (best route

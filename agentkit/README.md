@@ -48,6 +48,11 @@ buys or approves any Base token.
 - `safe_swap` — **check, then swap** in one step: verdict on the token bought, your
   rules (`minVerdict`, `maxTradeUsd`, `maxSlippageBps`, `allowTokens`), then a guarded
   best-route transaction this wallet approves and sends. STOP sends nothing. $0.04.
+  Works on Base and Arbitrum (`chain: "arbitrum"`, or the wallet's network).
+- `stock_safe_swap` — buy or sell a **Coinbase tokenized stock** (NVDA, AAPL, GOOGL…) on
+  Base, checked first: stock checks, price vs Chainlink, a LiFi transaction checked to go
+  only to the LiFi Diamond and pay only this wallet. **Non-US persons only**: requires
+  `notUsPerson: true`; US requests are refused. $0.05.
 
 Two more actions, paid by the AgentKit wallet itself over x402 ($0.01 USDC per
 quote, no separate key; install `@x402/fetch @x402/core @x402/evm`):

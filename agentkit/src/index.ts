@@ -3,6 +3,10 @@ import {
   BaseSwapSchema,
   CrossChainSwapSchema,
   SafeSwapSchema,
+  StockSafeSwapSchema,
+  assertSafeStockSwap,
+  requestStockSafeSwap,
+  type StockSafeSwapArgs,
   requestSafeSwap,
   type SafeSwapArgs,
   TokenVerdictSchema,
@@ -28,6 +32,8 @@ export * from "./core.js";
  *   Arbitrum or Solana token ($0.03 over x402, or a free daily call).
  * - `base_swap`: swap on Base at the best DEX route, executed from the AgentKit
  *   wallet (approval included). An unknown token is sellability-checked first.
+ * - `safe_swap`: check, then swap, on Base or Arbitrum (the better of 0x and LCX Liberty DEX).
+ * - `stock_safe_swap`: buy or sell a Coinbase tokenized stock on Base, checked first (non-US only).
  * - `cross_chain_swap`: a NEAR Intents quote with a deposit address, any chain.
  *
  * Swaps are paid with the AgentKit wallet itself ($0.01 USDC per quote over
@@ -133,28 +139,33 @@ export class X402BazaarActionProvider extends ActionProvider<WalletProvider> {
   @CreateAction({
     name: "safe_swap",
     description:
-      "Check, then swap on Base in one step — the safest way to buy a token. x402 Bazaar runs the token verdict on what you buy, " +
+      "Check, then swap on Base or Arbitrum in one step — the safest way to buy a token. x402 Bazaar runs the token verdict on what you buy, " +
+      "refuses it if its owner can still block selling, " +
       "applies your rules (minVerdict SAFE|CAUTION|UNKNOWN, maxTradeUsd, maxSlippageBps, allowTokens), and only on GO returns a " +
       "guarded best-route transaction, which this wallet then approves (if needed) and sends. On STOP nothing is sent and the " +
-      "failed rule is returned. Prefer this over base_swap for any token you do not know. $0.04 USDC per call over x402.",
+      "failed rule is returned. Pass chain='arbitrum' to swap on Arbitrum (default: the wallet's network). " +
+      "Prefer this over base_swap for any token you do not know. $0.04 USDC per call over x402 (settles on Base).",
     schema: SafeSwapSchema,
   })
   async safeSwap(walletProvider: WalletProvider, args: SafeSwapArgs): Promise<string> {
     if (!(walletProvider instanceof EvmWalletProvider)) {
-      return JSON.stringify({ error: "unsupported_wallet", message: "safe_swap needs an EVM wallet on Base." });
+      return JSON.stringify({ error: "unsupported_wallet", message: "safe_swap needs an EVM wallet on Base or Arbitrum." });
     }
     const wp = walletProvider;
     const net = wp.getNetwork();
-    if (net.chainId && net.chainId !== "8453") {
-      return JSON.stringify({ error: "wrong_network", message: `safe_swap runs on Base (8453); this wallet is on ${net.networkId ?? net.chainId}.` });
+    const chain = args.chain ?? (net.chainId === "42161" ? "arbitrum" : "base");
+    const chainId = chain === "arbitrum" ? 42161 : 8453;
+    if (net.chainId && net.chainId !== String(chainId)) {
+      return JSON.stringify({ error: "wrong_network", message: `safe_swap on ${chain} needs a wallet on chain ${chainId}; this wallet is on ${net.networkId ?? net.chainId}.` });
     }
+    args = { ...args, chain };
     const taker = wp.getAddress() as `0x${string}`;
     const pay = await paidFetchForSigner({ address: taker, signTypedData: (m) => wp.signTypedData(m) });
     let a = await requestSafeSwap(args, taker, pay);
     if ("error" in a) return JSON.stringify(a);
     if (a.decision !== "GO" || !a.quote) return JSON.stringify({ decision: a.decision, reason: a.reason, verdict: a.verdict, checks: a.checks });
     try {
-      assertSafeBaseSwap(a.quote, args.amount, taker);
+      assertSafeBaseSwap(a.quote, args.amount, taker, chainId);
     } catch (e) {
       return JSON.stringify({ error: "unsafe_quote", message: (e as Error).message });
     }
@@ -170,7 +181,7 @@ export class X402BazaarActionProvider extends ActionProvider<WalletProvider> {
       if (a.decision !== "GO" || !a.quote) return JSON.stringify({ decision: a.decision, reason: a.reason, approvalTx });
       if (a.quote.needsApproval) return JSON.stringify({ error: "approval_not_registered", approvalTx });
       try {
-        assertSafeBaseSwap(a.quote, args.amount, taker);
+        assertSafeBaseSwap(a.quote, args.amount, taker, chainId);
       } catch (e) {
         return JSON.stringify({ error: "unsafe_quote", approvalTx, message: (e as Error).message });
       }
@@ -192,7 +203,72 @@ export class X402BazaarActionProvider extends ActionProvider<WalletProvider> {
       expected: a.quote.buy.amount ? `${a.quote.buy.amount} ${a.quote.buy.symbol}` : null,
       approvalTx,
       txHash: hash,
+      explorer: `${chainId === 42161 ? "https://arbiscan.io" : "https://basescan.org"}/tx/${hash}`,
+    });
+  }
+
+  @CreateAction({
+    name: "stock_safe_swap",
+    description:
+      "Buy or sell a Coinbase tokenized stock (NVDA, AAPL, GOOGL, META, MSFT…) on Base from this wallet, checked first. " +
+      "ONLY for people who are not US persons: set notUsPerson=true only when the user has said so; requests from the US are refused. " +
+      "x402 Bazaar checks the stock (real Coinbase issuance, transfers open, this wallet may hold it), the price against the reference " +
+      "(Chainlink, else NAV) and the route's guaranteed minimum; on GO this wallet approves the LiFi Diamond for the exact amount (if needed) " +
+      "and sends the trade. On STOP nothing is sent. Stocks without a live Base pool get STOP. $0.05 USDC per call over x402.",
+    schema: StockSafeSwapSchema,
+  })
+  async stockSafeSwap(walletProvider: WalletProvider, args: StockSafeSwapArgs): Promise<string> {
+    if (!(walletProvider instanceof EvmWalletProvider)) {
+      return JSON.stringify({ error: "unsupported_wallet", message: "stock_safe_swap needs an EVM wallet on Base." });
+    }
+    const wp = walletProvider;
+    const net = wp.getNetwork();
+    if (net.chainId && net.chainId !== "8453") {
+      return JSON.stringify({ error: "wrong_network", message: `stock_safe_swap runs on Base (8453); this wallet is on ${net.networkId ?? net.chainId}.` });
+    }
+    const taker = wp.getAddress() as `0x${string}`;
+    const pay = await paidFetchForSigner({ address: taker, signTypedData: (m) => wp.signTypedData(m) });
+    let a = await requestStockSafeSwap(args, taker, pay);
+    if ("error" in a) return JSON.stringify(a);
+    if (a.decision !== "GO") return JSON.stringify({ decision: a.decision, reason: a.reason, checks: a.checks });
+    try {
+      assertSafeStockSwap(a, taker);
+    } catch (e) {
+      return JSON.stringify({ error: "unsafe_quote", message: (e as Error).message });
+    }
+    let approvalTx: string | undefined;
+    if (a.needsApproval) {
+      approvalTx = await wp.sendTransaction({
+        to: a.needsApproval.token as `0x${string}`,
+        data: approveCalldata(a.needsApproval.spender, BigInt(a.needsApproval.amountBaseUnits)),
+      });
+      await wp.waitForTransactionReceipt(approvalTx as `0x${string}`);
+      a = await requestStockSafeSwap(args, taker, pay);
+      if ("error" in a) return JSON.stringify({ ...a, approvalTx });
+      if (a.decision !== "GO") return JSON.stringify({ decision: a.decision, reason: a.reason, approvalTx });
+      if (a.needsApproval) return JSON.stringify({ error: "approval_not_registered", approvalTx });
+      try {
+        assertSafeStockSwap(a, taker);
+      } catch (e) {
+        return JSON.stringify({ error: "unsafe_quote", approvalTx, message: (e as Error).message });
+      }
+    }
+    const tx = a.transaction!;
+    const hash = await wp.sendTransaction({
+      to: tx.to as `0x${string}`,
+      data: tx.data as `0x${string}`,
+      value: 0n,
+      ...(tx.gas ? { gas: BigInt(tx.gas) } : {}),
+    });
+    const receipt = await wp.waitForTransactionReceipt(hash);
+    const ok = !receipt || receipt.status === "success" || receipt.status === 1;
+    return JSON.stringify({
+      decision: "GO",
+      status: ok ? "traded" : "reverted",
+      approvalTx,
+      txHash: hash,
       explorer: `https://basescan.org/tx/${hash}`,
+      ...(ok ? {} : { message: "The trade reverted (the price moved beyond the minimum). Only gas was spent; try again." }),
     });
   }
 
@@ -217,7 +293,7 @@ export class X402BazaarActionProvider extends ActionProvider<WalletProvider> {
   supportsNetwork(network: Network): boolean {
     return (
       network.protocolFamily === "evm" &&
-      (network.chainId === "8453" || network.networkId === "base-mainnet")
+      (network.chainId === "8453" || network.networkId === "base-mainnet" || network.chainId === "42161" || network.networkId === "arbitrum-mainnet")
     );
   }
 }

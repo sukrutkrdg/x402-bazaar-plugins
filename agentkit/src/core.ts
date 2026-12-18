@@ -232,7 +232,7 @@ export function approveCalldata(spender: string, amount: bigint): `0x${string}` 
   return `${APPROVE_SELECTOR}${word(spender)}${word(amount.toString(16))}` as `0x${string}`;
 }
 
-/** Contracts a Base swap may target: 0x's AllowanceHolder, or LCX Liberty DEX's router / fee contract. */
+/** Contracts a Base or Arbitrum swap may target (same addresses on both): 0x's AllowanceHolder, or LCX Liberty DEX's router / fee contract. */
 export const SWAP_TARGETS = new Set([
   "0x0000000000001ff3684f28c67538d4d072c22734", // 0x AllowanceHolder
   "0x0000000000b1ae06c96ab73ff4360d7aeaab56f0", // LCX Liberty DEX router
@@ -245,7 +245,7 @@ const NATIVE_ETH = "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
  * swap contract, approve only that contract for the token sold, send ETH only
  * when selling ETH, and sell exactly the amount asked. Throws on any mismatch.
  */
-export function assertSafeBaseSwap(q: BaseSwapQuote, requestedAmount: string, taker?: string): void {
+export function assertSafeBaseSwap(q: BaseSwapQuote, requestedAmount: string, taker?: string, chainId = 8453): void {
   const to = q.transaction.to.toLowerCase();
   if (taker) {
     const t = taker.toLowerCase();
@@ -254,7 +254,7 @@ export function assertSafeBaseSwap(q: BaseSwapQuote, requestedAmount: string, ta
     if (!q.transaction.data.toLowerCase().includes(t.slice(2))) throw new Error("refusing: the swap does not pay out to this wallet");
   }
   if (!SWAP_TARGETS.has(to)) throw new Error(`refusing: swap transaction targets ${q.transaction.to}, not a known swap contract`);
-  if (q.transaction.chainId && Number(q.transaction.chainId) !== 8453) throw new Error("refusing: not a Base transaction");
+  if (q.transaction.chainId && Number(q.transaction.chainId) !== chainId) throw new Error(`refusing: not a ${chainId === 42161 ? "Arbitrum" : "Base"} transaction`);
   if (q.needsApproval) {
     if (q.needsApproval.spender.toLowerCase() !== to) throw new Error(`refusing: approval spender ${q.needsApproval.spender} is not the swap contract`);
     if (q.needsApproval.token.toLowerCase() !== q.sell.address.toLowerCase()) throw new Error("refusing: approval is for a different token than the one sold");
@@ -272,6 +272,10 @@ export function assertSafeBaseSwap(q: BaseSwapQuote, requestedAmount: string, ta
 // ---------------------------------------------------------------- safe swap
 
 export const SafeSwapSchema = BaseSwapSchema.omit({ force: true }).extend({
+  chain: z
+    .enum(["base", "arbitrum"])
+    .optional()
+    .describe("Chain to swap on: base (default) or arbitrum. On Arbitrum name tokens as ETH, USDC, USDT, WETH, WBTC, ARB, GMX, LINK, DAI or a 0x address."),
   minVerdict: z.enum(["SAFE", "CAUTION", "UNKNOWN"]).optional().describe("Weakest verdict you accept on the token bought (default CAUTION: AVOID and UNKNOWN are refused)"),
   maxTradeUsd: z.number().positive().optional().describe("Largest trade in USD (known when selling a stablecoin)"),
   maxSlippageBps: z.number().int().min(1).max(1000).optional().describe("Largest slippage you accept, in bps"),
@@ -288,7 +292,7 @@ export interface SafeSwapAnswer {
   transaction: BaseSwapQuote["transaction"] | null;
 }
 
-/** Ask safe-swap ($0.04 over x402): verdict + policy + guarded best-route Base swap in one call. */
+/** Ask safe-swap or arb-safe-swap ($0.04 over x402): verdict + policy + guarded best-route swap in one call. */
 export async function requestSafeSwap(args: SafeSwapArgs, taker: string, paidFetch: typeof fetch | null): Promise<SafeSwapAnswer | { error: string; [k: string]: unknown }> {
   const p = SafeSwapSchema.parse(args);
   const qs = new URLSearchParams({ sell: p.sell, buy: p.buy, amount: p.amount, taker });
@@ -298,9 +302,66 @@ export async function requestSafeSwap(args: SafeSwapArgs, taker: string, paidFet
   if (p.maxSlippageBps) qs.set("maxSlippageBps", String(p.maxSlippageBps));
   if (p.allowTokens?.length) qs.set("allowTokens", p.allowTokens.join(","));
   if (!paidFetch) return { error: "payment_required", message: "safe-swap costs $0.04 USDC per call over x402 (settles on Base)." };
-  const res = await paidFetch(`${BASE_URL}/safe-swap?${qs}`, { method: "GET" });
+  const res = await paidFetch(`${BASE_URL}/${p.chain === "arbitrum" ? "arb-safe-swap" : "safe-swap"}?${qs}`, { method: "GET" });
   const body: any = await res.json().catch(() => ({}));
   if (res.status === 402) return { error: "payment_required", message: "The x402 payment did not go through. Does the wallet hold USDC on Base?" };
   if (!res.ok) return { error: "swap_refused", status: res.status, message: body.error || body.message || `HTTP ${res.status}` };
   return (body.data ?? body) as SafeSwapAnswer;
+}
+
+// ---------------------------------------------------------------- tokenized stocks
+
+/** The LiFi Diamond on Base: the only contract a stock-safe-swap transaction may target. */
+export const LIFI_DIAMOND = "0x1231deb6f5749ef6ce6943a275a1d3e7486f4eae";
+
+export const StockSafeSwapSchema = z.object({
+  sell: z.string().min(1).describe("What you sell: USDC to buy a stock, or the stock ticker (NVDA, AAPL, GOOGL…) to sell it"),
+  buy: z.string().min(1).describe("What you buy: a Coinbase tokenized stock ticker (NVDA, AAPL, GOOGL, META, MSFT…) or USDC when selling one"),
+  amount: z.string().regex(/^\d*\.?\d+$/, "A positive decimal amount").describe("Amount of what you sell, in whole units"),
+  notUsPerson: z
+    .literal(true)
+    .describe("Required: the person this agent trades for is NOT a US person. Tokenized stocks are not offered to US persons; never set this without that statement."),
+  maxTradeUsd: z.number().positive().optional().describe("Largest trade in USD"),
+  slippageBps: z.number().int().min(1).max(300).optional().describe("Max slippage in bps"),
+});
+export type StockSafeSwapArgs = z.infer<typeof StockSafeSwapSchema>;
+
+export interface StockSafeSwapAnswer {
+  decision: "GO" | "STOP";
+  reason: string;
+  checks?: unknown;
+  quote?: unknown;
+  needsApproval?: { token: string; spender: string; amountBaseUnits: string } | null;
+  transaction: { chainId: number; from: string; to: string; data: string; value: string; gas: string | null } | null;
+}
+
+/** Ask stock-safe-swap ($0.05 over x402): stock checks, price vs reference, a guarded LiFi transaction. Non-US only. */
+export async function requestStockSafeSwap(args: StockSafeSwapArgs, taker: string, paidFetch: typeof fetch | null): Promise<StockSafeSwapAnswer | { error: string; [k: string]: unknown }> {
+  const p = StockSafeSwapSchema.parse(args);
+  const qs = new URLSearchParams({ sell: p.sell, buy: p.buy, amount: p.amount, taker, notUsPerson: "1" });
+  if (p.maxTradeUsd) qs.set("maxTradeUsd", String(p.maxTradeUsd));
+  if (p.slippageBps) qs.set("slippage", String(p.slippageBps));
+  if (!paidFetch) return { error: "payment_required", message: "stock-safe-swap costs $0.05 USDC per call over x402 (settles on Base)." };
+  const res = await paidFetch(`${BASE_URL}/stock-safe-swap?${qs}`, { method: "GET" });
+  const body: any = await res.json().catch(() => ({}));
+  if (res.status === 402) return { error: "payment_required", message: "The x402 payment did not go through. Does the wallet hold USDC on Base?" };
+  if (!res.ok) return { error: "swap_refused", status: res.status, message: body.error || body.message || `HTTP ${res.status}` };
+  return (body.data ?? body) as StockSafeSwapAnswer;
+}
+
+/**
+ * Check a stock-safe-swap GO before the wallet signs it: built for this wallet,
+ * pays out to it, on Base, only to the LiFi Diamond, no ETH, and an approval
+ * only for the Diamond. Throws on any mismatch.
+ */
+export function assertSafeStockSwap(a: StockSafeSwapAnswer, taker: string): void {
+  const tx = a.transaction;
+  if (a.decision !== "GO" || !tx) throw new Error(`refusing: ${a.reason}`);
+  const t = taker.toLowerCase();
+  if (tx.from.toLowerCase() !== t) throw new Error(`refusing: the trade was built for ${tx.from}, not this wallet`);
+  if (!tx.data.toLowerCase().includes(t.slice(2))) throw new Error("refusing: the trade does not pay out to this wallet");
+  if (Number(tx.chainId) !== 8453) throw new Error("refusing: not a Base transaction");
+  if (tx.to.toLowerCase() !== LIFI_DIAMOND) throw new Error(`refusing: the trade targets ${tx.to}, not the LiFi Diamond`);
+  if (BigInt(tx.value || "0") !== 0n) throw new Error("refusing: the trade would also send ETH");
+  if (a.needsApproval && a.needsApproval.spender.toLowerCase() !== LIFI_DIAMOND) throw new Error("refusing: the approval is for another spender");
 }

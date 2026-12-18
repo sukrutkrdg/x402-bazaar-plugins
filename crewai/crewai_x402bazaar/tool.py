@@ -218,7 +218,7 @@ class SafeSwapInput(BaseModel):
     buy: str = Field(..., description="Token to buy: a symbol or a token address / mint. Its verdict is checked first.")
     amount: str = Field(..., pattern=r"^\d*\.?\d+$", description="Amount of the sell token in whole units.")
     taker: str = Field(..., description="The wallet that will sign: a 0x address on Base, or a base58 address on Solana.")
-    chain: Optional[str] = Field(None, description="'base' (default for a 0x taker) or 'solana' (default for a base58 taker).")
+    chain: Optional[str] = Field(None, description="'base' (default for a 0x taker), 'arbitrum' (0x taker; Arbitrum tokens: ETH, USDC, USDT, WETH, WBTC, ARB, GMX, LINK, DAI or a 0x address) or 'solana' (default for a base58 taker).")
     min_verdict: Optional[str] = Field(None, description="Weakest verdict accepted: SAFE, CAUTION (default) or UNKNOWN.")
     max_trade_usd: Optional[float] = Field(None, gt=0, description="Largest trade in USD (known when selling a stablecoin).")
     max_slippage_bps: Optional[int] = Field(None, ge=1, le=1000, description="Largest slippage accepted, in bps.")
@@ -230,7 +230,7 @@ def safe_swap_call(sell: str, buy: str, amount: str, taker: str, chain: Optional
                    max_trade_usd: Optional[float] = None, max_slippage_bps: Optional[int] = None,
                    allow_tokens: Optional[List[str]] = None, slippage_bps: Optional[int] = None) -> dict:
     c = chain or ("base" if taker.startswith("0x") else "solana")
-    endpoint = "sol-safe-swap" if c == "solana" else "safe-swap"
+    endpoint = {"solana": "sol-safe-swap", "arbitrum": "arb-safe-swap"}.get(c, "safe-swap")
     params: dict = {"sell": sell, "buy": buy, "amount": amount, "taker": taker}
     if min_verdict:
         params["minVerdict"] = min_verdict
@@ -245,7 +245,7 @@ def safe_swap_call(sell: str, buy: str, amount: str, taker: str, chain: Optional
     r = _paid_get(endpoint, params)
     if r.get("decision") == "GO":
         r["next"] = (
-            "Sign and send `transaction` from the taker now (Base: send approval first if quote.needsApproval, then call again; "
+            "Sign and send `transaction` from the taker now (Base/Arbitrum: send approval first if quote.needsApproval, then call again; "
             "Solana: sign the base64 versioned transaction and send before lastValidBlockHeight)."
         )
     return r
@@ -254,8 +254,8 @@ def safe_swap_call(sell: str, buy: str, amount: str, taker: str, chain: Optional
 class SafeSwapTool(BaseTool):
     name: str = "safe_swap"
     description: str = (
-        "Check, then swap, in one call — the safest way to buy a token on Base or "
-        "Solana. Runs the token verdict on what you buy, applies your rules "
+        "Check, then swap, in one call — the safest way to buy a token on Base, "
+        "Arbitrum or Solana. Runs the token verdict on what you buy, applies your rules "
         "(min_verdict, max_trade_usd, max_slippage_bps, allow_tokens), and only on "
         "GO returns a guarded best-route transaction to sign. STOP names the failed "
         "rule and carries no transaction. $0.04 USDC per call over x402."
@@ -266,3 +266,79 @@ class SafeSwapTool(BaseTool):
              max_trade_usd: Optional[float] = None, max_slippage_bps: Optional[int] = None,
              allow_tokens: Optional[List[str]] = None, slippage_bps: Optional[int] = None) -> dict:
         return safe_swap_call(sell, buy, amount, taker, chain, min_verdict, max_trade_usd, max_slippage_bps, allow_tokens, slippage_bps)
+
+
+# ---------------------------------------------------------------- tokenized stocks (non-US only)
+
+LIFI_DIAMOND = "0x1231deb6f5749ef6ce6943a275a1d3e7486f4eae"
+
+
+class StockSafeSwapInput(BaseModel):
+    sell: str = Field(..., description="What you sell: USDC to buy a stock, or the stock ticker (NVDA, AAPL, GOOGL…) to sell it.")
+    buy: str = Field(..., description="What you buy: a Coinbase tokenized stock ticker (NVDA, AAPL, GOOGL, META, MSFT…) or USDC when selling one.")
+    amount: str = Field(..., pattern=r"^\d*\.?\d+$", description="Amount of what you sell, in whole units.")
+    taker: str = Field(..., pattern=r"^0x[a-fA-F0-9]{40}$", description="The Base wallet that will sign the trade.")
+    not_us_person: bool = Field(..., description="Must be True: the person this agent trades for is NOT a US person. Never set it without that statement.")
+    max_trade_usd: Optional[float] = Field(None, gt=0, description="Largest trade in USD.")
+    slippage_bps: Optional[int] = Field(None, ge=1, le=300)
+
+
+def stock_unsafe_reason(answer: dict, taker: str) -> Optional[str]:
+    """Why a stock-safe-swap GO must not be signed, or None when it is what was asked."""
+    tx = answer.get("transaction")
+    if answer.get("decision") != "GO" or not tx:
+        return answer.get("reason") or "no transaction"
+    t = taker.lower()
+    if str(tx.get("from", "")).lower() != t:
+        return "the trade was built for another wallet"
+    if t[2:] not in str(tx.get("data", "")).lower():
+        return "the trade does not pay out to this wallet"
+    if int(tx.get("chainId") or 0) != 8453:
+        return "not a Base transaction"
+    if str(tx.get("to", "")).lower() != LIFI_DIAMOND:
+        return "the trade targets a contract other than the LiFi Diamond"
+    if int(str(tx.get("value") or "0"), 0) != 0:
+        return "the trade would also send ETH"
+    na = answer.get("needsApproval")
+    if na and str(na.get("spender", "")).lower() != LIFI_DIAMOND:
+        return "the approval is for another spender"
+    return None
+
+
+def stock_safe_swap_call(sell: str, buy: str, amount: str, taker: str, not_us_person: bool,
+                         max_trade_usd: Optional[float] = None, slippage_bps: Optional[int] = None) -> dict:
+    if not_us_person is not True:
+        return {"decision": "STOP", "reason": "Tokenized stocks are not offered to US persons: not_us_person must be True.", "transaction": None}
+    params: dict = {"sell": sell, "buy": buy, "amount": amount, "taker": taker, "notUsPerson": "1"}
+    if max_trade_usd:
+        params["maxTradeUsd"] = max_trade_usd
+    if slippage_bps:
+        params["slippage"] = slippage_bps
+    r = _paid_get("stock-safe-swap", params)
+    if r.get("decision") == "GO":
+        bad = stock_unsafe_reason(r, taker)
+        if bad:
+            return {"decision": "STOP", "reason": f"refused before signing: {bad}", "transaction": None}
+        r["next"] = (
+            "If needsApproval is set, approve the LiFi Diamond for exactly needsApproval.amountBaseUnits from the taker, "
+            "wait for it, then call again for a fresh transaction. Otherwise send `transaction` from the taker on Base within about a minute."
+        )
+    return r
+
+
+class StockSafeSwapTool(BaseTool):
+    name: str = "stock_safe_swap"
+    description: str = (
+        "Buy or sell a Coinbase tokenized stock (NVDA, AAPL, GOOGL, META, MSFT…) on "
+        "Base, checked first. ONLY for people who are not US persons: set "
+        "not_us_person=True only when the user has said so; requests from the US are "
+        "refused. Checks the stock, the price against the reference (Chainlink, else "
+        "NAV) and the route minimum; GO carries a LiFi transaction checked to go only "
+        "to the LiFi Diamond and pay only the taker. Stocks without a live Base pool "
+        "get STOP. $0.05 USDC per call over x402."
+    )
+    args_schema: Type[BaseModel] = StockSafeSwapInput
+
+    def _run(self, sell: str, buy: str, amount: str, taker: str, not_us_person: bool,
+             max_trade_usd: Optional[float] = None, slippage_bps: Optional[int] = None) -> dict:
+        return stock_safe_swap_call(sell, buy, amount, taker, not_us_person, max_trade_usd, slippage_bps)
