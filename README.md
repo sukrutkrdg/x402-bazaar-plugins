@@ -12,7 +12,20 @@ through NEAR Intents. AgentKit executes the swap from the agent's own wallet;
 LangChain and CrewAI return a ready-to-sign transaction. $0.01 USDC per quote
 over x402; funds never pass through us. `safe_swap` does it all in one call: verdict,
 your rules (minVerdict, maxTradeUsd, maxSlippageBps, allowTokens) and a guarded
-transaction — GO or STOP with the reason ($0.04).
+transaction — GO or STOP with the reason ($0.04). It also refuses a token whose owner can still
+block selling (raisable tax, pause, blacklist), and Base swaps go to the better of **0x** and
+**LCX Liberty DEX**.
+
+**Proven on-chain, by an agent's own wallet:**
+- 17 Dec 2026: `safe_swap` 1 USDC → ETH on Base, 8/8 transaction checks, via LCX Liberty DEX
+  ([tx](https://basescan.org/tx/0xf444f1dfe70df38dfb440d8ac44e52cc86ab61faf6d5279d404d51be5481d77a)); a honeypot in the same run got STOP.
+- 18 Dec 2026: `stock_safe_swap` 2 USDC → 0.0149084 NVDA (Coinbase tokenized stock) on Base, 14/14 checks,
+  +0.38% vs Chainlink ([tx](https://basescan.org/tx/0x3b3d18c025bde7a263e4aab66d34b133aac78c8cbb0f61b527a592e8e0ee8426)).
+
+**Tokenized stocks** (`stock-safe-swap`, $0.05, non-US only): on the hosted MCP as `stock_safe_swap`
+and over plain HTTP today (`https://402.com.tr/api/x402/stock-safe-swap?sell=USDC&buy=NVDA&amount=10&taker=<wallet>&notUsPerson=1`).
+Stock checks, price within 1% of Chainlink, and a LiFi transaction that pays only the agent's wallet.
+The framework packages do not have a dedicated stock tool yet.
 
 | Tool | AgentKit | LangChain | CrewAI |
 |---|---|---|---|
