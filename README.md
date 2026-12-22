@@ -2,7 +2,7 @@
 
 Drop-in tools that give any AI agent — or any trading bot — the
 [x402 Bazaar](https://402.com.tr) **token-verdict**: a one-call pre-trade safety
-check (SAFE / CAUTION / AVOID) for any **Base, Solana or Arbitrum** token, paid per
+check (SAFE / CAUTION / AVOID) for any token on **Base, Arbitrum, Ethereum, Optimism, BNB Chain, Polygon or Solana**, paid per
 call over [x402](https://x402.org) or via a free daily call.
 
 **Check, then swap.** The plugins also let an agent *act* on the verdict: swap on
@@ -13,8 +13,8 @@ LangChain and CrewAI return a ready-to-sign transaction. $0.01 USDC per quote
 over x402; funds never pass through us. `safe_swap` does it all in one call: verdict,
 your rules (minVerdict, maxTradeUsd, maxSlippageBps, allowTokens) and a guarded
 transaction — GO or STOP with the reason ($0.04). It also refuses a token whose owner can still
-block selling (raisable tax, pause, blacklist), and Base and Arbitrum swaps go to the better of **0x** and
-**LCX Liberty DEX**.
+block selling (raisable tax, pause, blacklist). Base, Arbitrum, Ethereum and Optimism swaps go to the better of **0x** and
+**LCX Liberty DEX**; BNB Chain and Polygon swaps go through **0x**.
 
 **Proven on-chain, by an agent's own wallet:**
 - 17 Dec 2026: `safe_swap` 1 USDC → ETH on Base, 8/8 transaction checks, via LCX Liberty DEX
@@ -29,8 +29,8 @@ The tool requires an explicit not-a-US-person statement and is refused from US I
 
 | Tool | AgentKit | LangChain | CrewAI |
 |---|---|---|---|
-| Pre-trade verdict (Base, Arbitrum, Solana) | `token_verdict_check` | `token_verdict` | `TokenVerdictTool` |
-| **Check, then swap** in one call (Base, Arbitrum, Solana; your rules, guarded tx) | `safe_swap` (executes, Base + Arbitrum) | `safe_swap` | `SafeSwapTool` |
+| Pre-trade verdict (Base, Arbitrum, Ethereum, Optimism, BNB Chain, Polygon, Solana) | `token_verdict_check` | `token_verdict` | `TokenVerdictTool` |
+| **Check, then swap** in one call (6 EVM chains + Solana; your rules, guarded tx) | `safe_swap` (executes, Base, Arbitrum, Ethereum, Optimism, BNB Chain, Polygon) | `safe_swap` | `SafeSwapTool` |
 | **Tokenized stocks**, checked first (Base, non-US only) | `stock_safe_swap` (executes) | `stock_safe_swap` | `StockSafeSwapTool` |
 | Swap on Base | `base_swap` (executes) | `base_swap` (ready-to-sign) | `BaseSwapTool` (ready-to-sign) |
 | Cross-chain swap (NEAR Intents) | `cross_chain_swap` | `cross_chain_swap` | `CrossChainSwapTool` |
@@ -52,7 +52,7 @@ Runnable example: a [Telegram trading bot that gates buys](./examples/telegram-s
 | ElizaOS | [`plugin-x402-bazaar`](./eliza) | [`eliza/`](./eliza) |
 | Solana Agent Kit (SendAI) | [`solana-agent-kit-x402bazaar`](./solana-agent-kit) | [`solana-agent-kit/`](./solana-agent-kit) |
 
-Universal SDK + five agent frameworks — Base + Arbitrum ERC-20 and Solana SPL
+Universal SDK + five agent frameworks — Base, Arbitrum, Ethereum, Optimism, BNB Chain and Polygon ERC-20 and Solana SPL
 checks. Each works with **no wallet** by default (1 free call/day per IP) and
 upgrades to paid x402 ($0.03 USDC on Base or Solana) when a credit token or funded
 wallet is configured. Landing a B2B partner? See [`B2B-OUTREACH.md`](./B2B-OUTREACH.md).

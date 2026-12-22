@@ -12,6 +12,8 @@ import {
   TokenVerdictSchema,
   approveCalldata,
   assertSafeBaseSwap,
+  chainFromId,
+  EVM_SWAP_CHAINS,
   getTokenVerdict,
   paidFetchForSigner,
   requestBaseSwap,
@@ -28,11 +30,12 @@ export * from "./core.js";
 /**
  * Coinbase AgentKit action provider for x402 Bazaar.
  *
- * - `token_verdict_check`: a pre-trade SAFE / CAUTION / AVOID verdict for a Base,
- *   Arbitrum or Solana token ($0.03 over x402, or a free daily call).
+ * - `token_verdict_check`: a pre-trade SAFE / CAUTION / AVOID verdict for a token on Base,
+ *   Arbitrum, Ethereum, Optimism, BNB Chain, Polygon or Solana ($0.03 over x402, or a free daily call).
  * - `base_swap`: swap on Base at the best DEX route, executed from the AgentKit
  *   wallet (approval included). An unknown token is sellability-checked first.
- * - `safe_swap`: check, then swap, on Base or Arbitrum (the better of 0x and LCX Liberty DEX).
+ * - `safe_swap`: check, then swap, on Base, Arbitrum, Ethereum or Optimism (the better of 0x and
+ *   LCX Liberty DEX) or on BNB Chain or Polygon (0x).
  * - `stock_safe_swap`: buy or sell a Coinbase tokenized stock on Base, checked first (non-US only).
  * - `cross_chain_swap`: a NEAR Intents quote with a deposit address, any chain.
  *
@@ -50,8 +53,8 @@ export class X402BazaarActionProvider extends ActionProvider<WalletProvider> {
   @CreateAction({
     name: "token_verdict_check",
     description:
-      "Pre-trade safety check for a Base, Arbitrum or Solana token before buying or approving it. " +
-      "Pass chain='base'|'arbitrum'|'solana' (default base; a base58 token implies Solana). " +
+      "Pre-trade safety check for a token on Base, Arbitrum, Ethereum, Optimism, BNB Chain, Polygon or Solana before buying or approving it. " +
+      "Pass chain='base'|'arbitrum'|'ethereum'|'optimism'|'bsc'|'polygon'|'solana' (default base; a base58 token implies Solana). " +
       "Returns a SAFE / CAUTION / AVOID / UNKNOWN verdict with confidence, the reasons behind it, and a " +
       "recommended max position size — covering honeypot, sell-tax, owner/mint/freeze powers, LP-lock, " +
       "holder concentration and B20 seize/freeze. Powered by x402 Bazaar: $0.03 USDC/call over x402 " +
@@ -139,22 +142,22 @@ export class X402BazaarActionProvider extends ActionProvider<WalletProvider> {
   @CreateAction({
     name: "safe_swap",
     description:
-      "Check, then swap on Base or Arbitrum in one step — the safest way to buy a token. x402 Bazaar runs the token verdict on what you buy, " +
+      "Check, then swap on Base, Arbitrum, Ethereum, Optimism, BNB Chain or Polygon in one step — the safest way to buy a token. x402 Bazaar runs the token verdict on what you buy, " +
       "refuses it if its owner can still block selling, " +
       "applies your rules (minVerdict SAFE|CAUTION|UNKNOWN, maxTradeUsd, maxSlippageBps, allowTokens), and only on GO returns a " +
       "guarded best-route transaction, which this wallet then approves (if needed) and sends. On STOP nothing is sent and the " +
-      "failed rule is returned. Pass chain='arbitrum' to swap on Arbitrum (default: the wallet's network). " +
+      "failed rule is returned. Pass chain (base|arbitrum|ethereum|optimism|bsc|polygon) to pick the chain (default: the wallet's network). " +
       "Prefer this over base_swap for any token you do not know. $0.04 USDC per call over x402 (settles on Base).",
     schema: SafeSwapSchema,
   })
   async safeSwap(walletProvider: WalletProvider, args: SafeSwapArgs): Promise<string> {
     if (!(walletProvider instanceof EvmWalletProvider)) {
-      return JSON.stringify({ error: "unsupported_wallet", message: "safe_swap needs an EVM wallet on Base or Arbitrum." });
+      return JSON.stringify({ error: "unsupported_wallet", message: "safe_swap needs an EVM wallet on Base, Arbitrum, Ethereum, Optimism, BNB Chain or Polygon." });
     }
     const wp = walletProvider;
     const net = wp.getNetwork();
-    const chain = args.chain ?? (net.chainId === "42161" ? "arbitrum" : "base");
-    const chainId = chain === "arbitrum" ? 42161 : 8453;
+    const chain = args.chain ?? chainFromId(net.chainId) ?? "base";
+    const chainId = EVM_SWAP_CHAINS[chain].id;
     if (net.chainId && net.chainId !== String(chainId)) {
       return JSON.stringify({ error: "wrong_network", message: `safe_swap on ${chain} needs a wallet on chain ${chainId}; this wallet is on ${net.networkId ?? net.chainId}.` });
     }
@@ -203,7 +206,7 @@ export class X402BazaarActionProvider extends ActionProvider<WalletProvider> {
       expected: a.quote.buy.amount ? `${a.quote.buy.amount} ${a.quote.buy.symbol}` : null,
       approvalTx,
       txHash: hash,
-      explorer: `${chainId === 42161 ? "https://arbiscan.io" : "https://basescan.org"}/tx/${hash}`,
+      explorer: `${EVM_SWAP_CHAINS[chain].explorer}/tx/${hash}`,
     });
   }
 
@@ -293,7 +296,7 @@ export class X402BazaarActionProvider extends ActionProvider<WalletProvider> {
   supportsNetwork(network: Network): boolean {
     return (
       network.protocolFamily === "evm" &&
-      (network.chainId === "8453" || network.networkId === "base-mainnet" || network.chainId === "42161" || network.networkId === "arbitrum-mainnet")
+      (network.networkId === "base-mainnet" || network.networkId === "arbitrum-mainnet" || chainFromId(network.chainId) !== undefined)
     );
   }
 }

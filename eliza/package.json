@@ -1,6 +1,6 @@
 {
   "name": "plugin-x402-bazaar",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "ElizaOS plugin for x402 Bazaar — pre-trade token-verdict (SAFE/CAUTION/AVOID) for any Base token.",
   "license": "MIT",
   "type": "module",

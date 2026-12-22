@@ -2,12 +2,12 @@
  * x402-bazaar-verdict — the one-line pre-trade safety gate for any trading bot.
  *
  * Drop into any Node app (Telegram bot, dApp backend, launchpad) and call before
- * every buy: SAFE / CAUTION / AVOID / UNKNOWN for any Base, Solana or Arbitrum
- * token. Free daily tier by default (no wallet, no signup); pass a creditToken
+ * every buy: SAFE / CAUTION / AVOID / UNKNOWN for any token on Base, Arbitrum,
+ * Ethereum, Optimism, BNB Chain, Polygon or Solana. Free daily tier by default (no wallet, no signup); pass a creditToken
  * for unlimited paid calls. Zero dependencies, built-in cache. Not financial advice.
  */
 
-export type Chain = "base" | "solana" | "arbitrum";
+export type Chain = "base" | "solana" | "arbitrum" | "ethereum" | "optimism" | "bsc" | "polygon";
 export type VerdictLevel = "SAFE" | "CAUTION" | "AVOID" | "UNKNOWN";
 
 export interface TokenVerdict {
@@ -23,7 +23,7 @@ export interface TokenVerdict {
 }
 
 export interface VerdictOptions {
-  /** base (default), solana, or arbitrum. Base58 tokens auto-detect as solana. */
+  /** base (default), arbitrum, ethereum, optimism, bsc, polygon or solana. Base58 tokens auto-detect as solana. */
   chain?: Chain;
   /** x-credit-token for unlimited PAID calls; omit to use the free daily tier. */
   creditToken?: string;
@@ -35,8 +35,16 @@ export interface VerdictOptions {
   fetchImpl?: typeof fetch;
 }
 
-const ENDPOINT: Record<Chain, string> = { base: "token-verdict", solana: "sol-token-verdict", arbitrum: "arb-token-verdict" };
-const PARAM: Record<Chain, string> = { base: "address", solana: "mint", arbitrum: "address" };
+const ENDPOINT: Record<Chain, string> = {
+  base: "token-verdict",
+  solana: "sol-token-verdict",
+  arbitrum: "arb-token-verdict",
+  ethereum: "eth-token-verdict",
+  optimism: "op-token-verdict",
+  bsc: "bsc-token-verdict",
+  polygon: "polygon-token-verdict",
+};
+const PARAM = (c: Chain) => (c === "solana" ? "mint" : "address");
 const BASE58 = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 
 const cache = new Map<string, { at: number; v: TokenVerdict }>();
@@ -55,7 +63,7 @@ export async function tokenVerdict(token: string, opts: VerdictOptions = {}): Pr
   }
 
   const f = opts.fetchImpl ?? fetch;
-  const url = `${host}/api/x402/${ENDPOINT[chain]}?${PARAM[chain]}=${encodeURIComponent(t)}${opts.creditToken ? "" : "&free=1"}`;
+  const url = `${host}/api/x402/${ENDPOINT[chain]}?${PARAM(chain)}=${encodeURIComponent(t)}${opts.creditToken ? "" : "&free=1"}`;
   const res = await f(url, { headers: opts.creditToken ? { "x-credit-token": opts.creditToken } : {} });
   if (!res.ok) throw new Error(`x402 Bazaar token-verdict failed (${res.status})`);
   const json = (await res.json()) as { data?: TokenVerdict } & TokenVerdict;

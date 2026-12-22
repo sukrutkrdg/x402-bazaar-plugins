@@ -48,7 +48,9 @@ buys or approves any Base token.
 - `safe_swap` — **check, then swap** in one step: verdict on the token bought, your
   rules (`minVerdict`, `maxTradeUsd`, `maxSlippageBps`, `allowTokens`), then a guarded
   best-route transaction this wallet approves and sends. STOP sends nothing. $0.04.
-  Works on Base and Arbitrum (`chain: "arbitrum"`, or the wallet's network).
+  Works on Base, Arbitrum, Ethereum, Optimism, BNB Chain and Polygon (`chain: "ethereum"` etc., or the wallet's network).
+  The returned transaction is checked again in the plugin (target contract, chain id, payout to this wallet, amount sold)
+  before the wallet signs; on BNB Chain and Polygon only 0x's AllowanceHolder is accepted.
 - `stock_safe_swap` — buy or sell a **Coinbase tokenized stock** (NVDA, AAPL, GOOGL…) on
   Base, checked first: stock checks, price vs Chainlink, a LiFi transaction checked to go
   only to the LiFi Diamond and pay only this wallet. **Non-US persons only**: requires
@@ -76,4 +78,4 @@ quote, no separate key; install `@x402/fetch @x402/core @x402/evm`):
   and runs with zero x402 dependencies.
 - **Base mainnet** (`eip155:8453`), settled in USDC.
 
-Part of [x402 Bazaar](https://402.com.tr) — 250+ pay-per-call APIs for AI agents on Base, Arbitrum, Solana, Robinhood Chain & NEAR. MIT licensed.
+Part of [x402 Bazaar](https://402.com.tr) — 260+ pay-per-call APIs for AI agents on Base, Arbitrum, Ethereum, Optimism, BNB Chain, Polygon, Solana, Robinhood Chain & NEAR. MIT licensed.

@@ -21,7 +21,23 @@ USDC_BASE = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
 CHAIN_ENDPOINTS = {
     "base": ("token-verdict", "address"),
     "arbitrum": ("arb-token-verdict", "address"),
+    "ethereum": ("eth-token-verdict", "address"),
+    "optimism": ("op-token-verdict", "address"),
+    "bsc": ("bsc-token-verdict", "address"),
+    "polygon": ("polygon-token-verdict", "address"),
     "solana": ("sol-token-verdict", "mint"),
+}
+
+# safe-swap endpoint per chain. Base, Arbitrum, Ethereum and Optimism route through the better of
+# 0x and LCX Liberty DEX; BNB Chain and Polygon through 0x; Solana through Jupiter.
+SAFE_SWAP_ENDPOINTS = {
+    "base": "safe-swap",
+    "arbitrum": "arb-safe-swap",
+    "ethereum": "eth-safe-swap",
+    "optimism": "op-safe-swap",
+    "bsc": "bsc-safe-swap",
+    "polygon": "polygon-safe-swap",
+    "solana": "sol-safe-swap",
 }
 
 
@@ -29,11 +45,11 @@ class TokenVerdictInput(BaseModel):
     address: str = Field(
         ...,
         pattern=r"^(0x[a-fA-F0-9]{40}|[1-9A-HJ-NP-Za-km-z]{32,44})$",
-        description="A Base/Arbitrum 0x… token address or a Solana base58 mint.",
+        description="An EVM 0x… token address (Base, Arbitrum, Ethereum, Optimism, BNB Chain, Polygon) or a Solana base58 mint.",
     )
     chain: Optional[str] = Field(
         None,
-        description="Which chain: 'base' (default), 'arbitrum', or 'solana'. A base58 token implies solana.",
+        description="Which chain: 'base' (default), 'arbitrum', 'ethereum', 'optimism', 'bsc', 'polygon' or 'solana'. A base58 token implies solana.",
     )
     amount_usd: Optional[float] = Field(
         None,
@@ -68,9 +84,10 @@ def _paid_session():
 class TokenVerdictTool(BaseTool):
     name: str = "token_verdict"
     description: str = (
-        "Pre-trade safety check for a Base, Arbitrum or Solana token before buying "
-        "or approving it. Pass chain='base'|'arbitrum'|'solana' (default base; a "
-        "base58 token implies solana). Returns a SAFE / CAUTION / AVOID / UNKNOWN "
+        "Pre-trade safety check for a token on Base, Arbitrum, Ethereum, Optimism, "
+        "BNB Chain, Polygon or Solana before buying or approving it. Pass "
+        "chain='base'|'arbitrum'|'ethereum'|'optimism'|'bsc'|'polygon'|'solana' (default "
+        "base; a base58 token implies solana). Returns a SAFE / CAUTION / AVOID / UNKNOWN "
         "verdict with confidence, the reasons, and a recommended max position size "
         "(honeypot, sell-tax, owner/mint/freeze powers, LP-lock, holder "
         "concentration, B20 seize/freeze). x402 Bazaar: $0.03 USDC/call over x402 "
@@ -80,7 +97,9 @@ class TokenVerdictTool(BaseTool):
 
     def _run(self, address: str, chain: Optional[str] = None, amount_usd: Optional[float] = None) -> dict:
         c = chain or ("base" if address.startswith("0x") else "solana")
-        endpoint, param = CHAIN_ENDPOINTS.get(c, CHAIN_ENDPOINTS["base"])
+        if c not in CHAIN_ENDPOINTS:
+            return {"error": "unsupported_chain", "message": f"chain must be one of {', '.join(CHAIN_ENDPOINTS)}, not {c!r}"}
+        endpoint, param = CHAIN_ENDPOINTS[c]
         url = f"{BASE_URL}/{endpoint}"
         params: dict = {param: address}
         if amount_usd is not None:
@@ -218,7 +237,7 @@ class SafeSwapInput(BaseModel):
     buy: str = Field(..., description="Token to buy: a symbol or a token address / mint. Its verdict is checked first.")
     amount: str = Field(..., pattern=r"^\d*\.?\d+$", description="Amount of the sell token in whole units.")
     taker: str = Field(..., description="The wallet that will sign: a 0x address on Base, or a base58 address on Solana.")
-    chain: Optional[str] = Field(None, description="'base' (default for a 0x taker), 'arbitrum' (0x taker; Arbitrum tokens: ETH, USDC, USDT, WETH, WBTC, ARB, GMX, LINK, DAI or a 0x address) or 'solana' (default for a base58 taker).")
+    chain: Optional[str] = Field(None, description="'base' (default for a 0x taker), 'arbitrum', 'ethereum', 'optimism', 'bsc' or 'polygon' (0x taker; name tokens by the chain's major symbols — ETH/BNB/POL, USDC, USDT, WETH, WBTC, DAI… — or a 0x address) or 'solana' (default for a base58 taker).")
     min_verdict: Optional[str] = Field(None, description="Weakest verdict accepted: SAFE, CAUTION (default) or UNKNOWN.")
     max_trade_usd: Optional[float] = Field(None, gt=0, description="Largest trade in USD (known when selling a stablecoin).")
     max_slippage_bps: Optional[int] = Field(None, ge=1, le=1000, description="Largest slippage accepted, in bps.")
@@ -230,7 +249,10 @@ def safe_swap_call(sell: str, buy: str, amount: str, taker: str, chain: Optional
                    max_trade_usd: Optional[float] = None, max_slippage_bps: Optional[int] = None,
                    allow_tokens: Optional[List[str]] = None, slippage_bps: Optional[int] = None) -> dict:
     c = chain or ("base" if taker.startswith("0x") else "solana")
-    endpoint = {"solana": "sol-safe-swap", "arbitrum": "arb-safe-swap"}.get(c, "safe-swap")
+    endpoint = SAFE_SWAP_ENDPOINTS.get(c)
+    if endpoint is None:
+        # Never fall back to another chain: a wrong-chain quote is a wrong transaction.
+        return {"error": "unsupported_chain", "message": f"chain must be one of {', '.join(SAFE_SWAP_ENDPOINTS)}, not {c!r}"}
     params: dict = {"sell": sell, "buy": buy, "amount": amount, "taker": taker}
     if min_verdict:
         params["minVerdict"] = min_verdict
@@ -245,7 +267,7 @@ def safe_swap_call(sell: str, buy: str, amount: str, taker: str, chain: Optional
     r = _paid_get(endpoint, params)
     if r.get("decision") == "GO":
         r["next"] = (
-            "Sign and send `transaction` from the taker now (Base/Arbitrum: send approval first if quote.needsApproval, then call again; "
+            "Sign and send `transaction` from the taker now (EVM chains: send approval first if quote.needsApproval, then call again; "
             "Solana: sign the base64 versioned transaction and send before lastValidBlockHeight)."
         )
     return r
@@ -255,7 +277,7 @@ class SafeSwapTool(BaseTool):
     name: str = "safe_swap"
     description: str = (
         "Check, then swap, in one call — the safest way to buy a token on Base, "
-        "Arbitrum or Solana. Runs the token verdict on what you buy, applies your rules "
+        "Arbitrum, Ethereum, Optimism, BNB Chain, Polygon or Solana. Runs the token verdict on what you buy, applies your rules "
         "(min_verdict, max_trade_usd, max_slippage_bps, allow_tokens), and only on "
         "GO returns a guarded best-route transaction to sign. STOP names the failed "
         "rule and carries no transaction. $0.04 USDC per call over x402."

@@ -12,10 +12,35 @@ export const BASE_URL = "https://402.com.tr/api/x402";
 export const USDC_BASE = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
 export const BASE_CHAIN = "eip155:8453";
 
+/**
+ * The EVM chains safe_swap runs on, mirroring 402.com.tr's chain table: chain id, the x402 Bazaar
+ * endpoints, the explorer, and whether LCX Liberty DEX serves there. Where it does not (BNB Chain,
+ * Polygon: its contracts are not deployed at the Base addresses) a swap may target only 0x's
+ * AllowanceHolder. Every call settles in USDC on Base whatever chain it is about.
+ */
+export const EVM_SWAP_CHAINS = {
+  base: { id: 8453, name: "Base", safeSwap: "safe-swap", verdict: "token-verdict", explorer: "https://basescan.org", lcx: true },
+  arbitrum: { id: 42161, name: "Arbitrum", safeSwap: "arb-safe-swap", verdict: "arb-token-verdict", explorer: "https://arbiscan.io", lcx: true },
+  ethereum: { id: 1, name: "Ethereum", safeSwap: "eth-safe-swap", verdict: "eth-token-verdict", explorer: "https://etherscan.io", lcx: true },
+  optimism: { id: 10, name: "Optimism", safeSwap: "op-safe-swap", verdict: "op-token-verdict", explorer: "https://optimistic.etherscan.io", lcx: true },
+  bsc: { id: 56, name: "BNB Chain", safeSwap: "bsc-safe-swap", verdict: "bsc-token-verdict", explorer: "https://bscscan.com", lcx: false },
+  polygon: { id: 137, name: "Polygon", safeSwap: "polygon-safe-swap", verdict: "polygon-token-verdict", explorer: "https://polygonscan.com", lcx: false },
+} as const;
+export type EvmSwapChain = keyof typeof EVM_SWAP_CHAINS;
+export const EVM_CHAIN_KEYS = Object.keys(EVM_SWAP_CHAINS) as [EvmSwapChain, ...EvmSwapChain[]];
+/** The safe_swap chain for an EVM chain id, or undefined. */
+export function chainFromId(id: string | number | undefined): EvmSwapChain | undefined {
+  return (Object.entries(EVM_SWAP_CHAINS) as [EvmSwapChain, (typeof EVM_SWAP_CHAINS)[EvmSwapChain]][]).find(([, c]) => String(c.id) === String(id))?.[0];
+}
+
 /** token-verdict endpoint + token param name, per chain. All settle in USDC on Base. */
 export const CHAIN_ENDPOINTS = {
   base: { endpoint: "token-verdict", param: "address" },
   arbitrum: { endpoint: "arb-token-verdict", param: "address" },
+  ethereum: { endpoint: "eth-token-verdict", param: "address" },
+  optimism: { endpoint: "op-token-verdict", param: "address" },
+  bsc: { endpoint: "bsc-token-verdict", param: "address" },
+  polygon: { endpoint: "polygon-token-verdict", param: "address" },
   solana: { endpoint: "sol-token-verdict", param: "mint" },
 } as const;
 /** Back-compat for importers of the old single URL. */
@@ -24,9 +49,9 @@ export const TOKEN_VERDICT_URL = `${BASE_URL}/token-verdict`;
 export const TokenVerdictSchema = z.object({
   address: z
     .string()
-    .regex(/^(0x[a-fA-F0-9]{40}|[1-9A-HJ-NP-Za-km-z]{32,44})$/, "A Base/Arbitrum 0x… token address or a Solana base58 mint"),
+    .regex(/^(0x[a-fA-F0-9]{40}|[1-9A-HJ-NP-Za-km-z]{32,44})$/, "An EVM 0x… token address or a Solana base58 mint"),
   chain: z
-    .enum(["base", "arbitrum", "solana"])
+    .enum(["base", "arbitrum", "ethereum", "optimism", "bsc", "polygon", "solana"])
     .optional()
     .describe("Which chain the token is on. Default base; a base58 token implies solana."),
   amountUsd: z
@@ -232,7 +257,9 @@ export function approveCalldata(spender: string, amount: bigint): `0x${string}` 
   return `${APPROVE_SELECTOR}${word(spender)}${word(amount.toString(16))}` as `0x${string}`;
 }
 
-/** Contracts a Base or Arbitrum swap may target (same addresses on both): 0x's AllowanceHolder, or LCX Liberty DEX's router / fee contract. */
+/** 0x's AllowanceHolder: the same address on every chain we swap on. */
+export const ALLOWANCE_HOLDER = "0x0000000000001ff3684f28c67538d4d072c22734";
+/** Contracts a swap may target where LCX Liberty DEX serves (same addresses on those chains): 0x's AllowanceHolder, or LCX's router / fee contract. */
 export const SWAP_TARGETS = new Set([
   "0x0000000000001ff3684f28c67538d4d072c22734", // 0x AllowanceHolder
   "0x0000000000b1ae06c96ab73ff4360d7aeaab56f0", // LCX Liberty DEX router
@@ -246,6 +273,9 @@ const NATIVE_ETH = "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
  * when selling ETH, and sell exactly the amount asked. Throws on any mismatch.
  */
 export function assertSafeBaseSwap(q: BaseSwapQuote, requestedAmount: string, taker?: string, chainId = 8453): void {
+  const chain = chainFromId(chainId);
+  // Where LCX Liberty DEX is not deployed, only 0x's AllowanceHolder is a known target.
+  const targets = chain && !EVM_SWAP_CHAINS[chain].lcx ? new Set([ALLOWANCE_HOLDER]) : SWAP_TARGETS;
   const to = q.transaction.to.toLowerCase();
   if (taker) {
     const t = taker.toLowerCase();
@@ -253,8 +283,8 @@ export function assertSafeBaseSwap(q: BaseSwapQuote, requestedAmount: string, ta
     if (from && from.toLowerCase() !== t) throw new Error(`refusing: the swap was built for ${from}, not this wallet`);
     if (!q.transaction.data.toLowerCase().includes(t.slice(2))) throw new Error("refusing: the swap does not pay out to this wallet");
   }
-  if (!SWAP_TARGETS.has(to)) throw new Error(`refusing: swap transaction targets ${q.transaction.to}, not a known swap contract`);
-  if (q.transaction.chainId && Number(q.transaction.chainId) !== chainId) throw new Error(`refusing: not a ${chainId === 42161 ? "Arbitrum" : "Base"} transaction`);
+  if (!targets.has(to)) throw new Error(`refusing: swap transaction targets ${q.transaction.to}, not a known swap contract`);
+  if (q.transaction.chainId && Number(q.transaction.chainId) !== chainId) throw new Error(`refusing: not a${chain === "arbitrum" || chain === "ethereum" || chain === "optimism" ? "n" : ""} ${chain ? EVM_SWAP_CHAINS[chain].name : `chain ${chainId}`} transaction`);
   if (q.needsApproval) {
     if (q.needsApproval.spender.toLowerCase() !== to) throw new Error(`refusing: approval spender ${q.needsApproval.spender} is not the swap contract`);
     if (q.needsApproval.token.toLowerCase() !== q.sell.address.toLowerCase()) throw new Error("refusing: approval is for a different token than the one sold");
@@ -273,9 +303,11 @@ export function assertSafeBaseSwap(q: BaseSwapQuote, requestedAmount: string, ta
 
 export const SafeSwapSchema = BaseSwapSchema.omit({ force: true }).extend({
   chain: z
-    .enum(["base", "arbitrum"])
+    .enum(EVM_CHAIN_KEYS)
     .optional()
-    .describe("Chain to swap on: base (default) or arbitrum. On Arbitrum name tokens as ETH, USDC, USDT, WETH, WBTC, ARB, GMX, LINK, DAI or a 0x address."),
+    .describe(
+      "Chain to swap on: base (default), arbitrum, ethereum, optimism, bsc or polygon. Name tokens by symbol (the chain's majors: ETH/BNB/POL, USDC, USDT, WETH, WBTC, DAI…) or a 0x address.",
+    ),
   minVerdict: z.enum(["SAFE", "CAUTION", "UNKNOWN"]).optional().describe("Weakest verdict you accept on the token bought (default CAUTION: AVOID and UNKNOWN are refused)"),
   maxTradeUsd: z.number().positive().optional().describe("Largest trade in USD (known when selling a stablecoin)"),
   maxSlippageBps: z.number().int().min(1).max(1000).optional().describe("Largest slippage you accept, in bps"),
@@ -292,7 +324,7 @@ export interface SafeSwapAnswer {
   transaction: BaseSwapQuote["transaction"] | null;
 }
 
-/** Ask safe-swap or arb-safe-swap ($0.04 over x402): verdict + policy + guarded best-route swap in one call. */
+/** Ask the chain's safe-swap ($0.04 over x402): verdict + policy + guarded best-route swap in one call. */
 export async function requestSafeSwap(args: SafeSwapArgs, taker: string, paidFetch: typeof fetch | null): Promise<SafeSwapAnswer | { error: string; [k: string]: unknown }> {
   const p = SafeSwapSchema.parse(args);
   const qs = new URLSearchParams({ sell: p.sell, buy: p.buy, amount: p.amount, taker });
@@ -302,7 +334,7 @@ export async function requestSafeSwap(args: SafeSwapArgs, taker: string, paidFet
   if (p.maxSlippageBps) qs.set("maxSlippageBps", String(p.maxSlippageBps));
   if (p.allowTokens?.length) qs.set("allowTokens", p.allowTokens.join(","));
   if (!paidFetch) return { error: "payment_required", message: "safe-swap costs $0.04 USDC per call over x402 (settles on Base)." };
-  const res = await paidFetch(`${BASE_URL}/${p.chain === "arbitrum" ? "arb-safe-swap" : "safe-swap"}?${qs}`, { method: "GET" });
+  const res = await paidFetch(`${BASE_URL}/${EVM_SWAP_CHAINS[p.chain ?? "base"].safeSwap}?${qs}`, { method: "GET" });
   const body: any = await res.json().catch(() => ({}));
   if (res.status === 402) return { error: "payment_required", message: "The x402 payment did not go through. Does the wallet hold USDC on Base?" };
   if (!res.ok) return { error: "swap_refused", status: res.status, message: body.error || body.message || `HTTP ${res.status}` };
