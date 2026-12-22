@@ -74,6 +74,7 @@ quote, no separate key; install `@x402/fetch @x402/core @x402/evm`):
 
 - **Free by default.** With no wallet config the action uses the free daily call.
 - **Payment is lazy.** The x402 client packages are optional peer deps, loaded
+  Every payment is pinned to x402 Bazaar's payTo, USDC on Base, and `maxPriceUsd` (default 0.05). Before signing a swap the wallet also checks the token sold and the exact base units approved (read from the token's on-chain decimals).
   only when `enablePayment` + `evmPrivateKey` are set — so the package installs
   and runs with zero x402 dependencies.
 - **Base mainnet** (`eip155:8453`), settled in USDC.

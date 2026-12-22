@@ -98,8 +98,36 @@ export interface X402Signer {
   signTypedData(message: { domain: Record<string, unknown>; types: Record<string, unknown>; primaryType: string; message: Record<string, unknown> }): Promise<`0x${string}`>;
 }
 
+/** The only payee, asset and network this plugin ever signs a payment for. */
+export const PAY_TO = "0x973a31858f4d2125f48c880542da11a2796f12d6";
+export const DEFAULT_MAX_PRICE_USD = 0.05;
+
+/**
+ * x402 payment policy: keep only requirements that pay x402 Bazaar, in USDC on Base,
+ * at or under the cap. Without it the client signs whatever amount, asset or payee a
+ * 402 names. A request that leaves nothing after the filter is never signed.
+ */
+export function payPolicy(maxPriceUsd: number = DEFAULT_MAX_PRICE_USD) {
+  const cap = BigInt(Math.round(maxPriceUsd * 1e6)); // USDC has 6 decimals
+  return (_version: number, requirements: Array<Record<string, unknown>>) =>
+    (requirements || []).filter((r) => {
+      try {
+        const amount = BigInt(String(r.amount ?? r.maxAmountRequired ?? "-1"));
+        return (
+          r.network === BASE_CHAIN &&
+          String(r.asset || "").toLowerCase() === USDC_BASE.toLowerCase() &&
+          String(r.payTo || "").toLowerCase() === PAY_TO &&
+          amount >= 0n &&
+          amount <= cap
+        );
+      } catch {
+        return false;
+      }
+    });
+}
+
 /** An x402-paying fetch for a given signer, or null if the x402 client packages are missing. */
-export async function paidFetchForSigner(signer: X402Signer): Promise<typeof fetch | null> {
+export async function paidFetchForSigner(signer: X402Signer, maxPriceUsd: number = DEFAULT_MAX_PRICE_USD): Promise<typeof fetch | null> {
   try {
     const [fetchMod, coreMod, evmMod] = await Promise.all([
       dynImport("@x402/fetch"),
@@ -108,6 +136,7 @@ export async function paidFetchForSigner(signer: X402Signer): Promise<typeof fet
     ]);
     const client = new coreMod.x402Client();
     client.register("eip155:*", new evmMod.ExactEvmScheme(signer));
+    client.registerPolicy(payPolicy(maxPriceUsd));
     return fetchMod.wrapFetchWithPayment(fetch, client) as typeof fetch;
   } catch {
     return null;
@@ -126,6 +155,7 @@ async function buildPaidFetch(opts: X402BazaarOptions): Promise<typeof fetch | n
     const signer = viemMod.privateKeyToAccount(opts.evmPrivateKey);
     const client = new coreMod.x402Client();
     client.register("eip155:*", new evmMod.ExactEvmScheme(signer));
+    client.registerPolicy(payPolicy(opts.maxPriceUsd ?? DEFAULT_MAX_PRICE_USD));
     return fetchMod.wrapFetchWithPayment(fetch, client) as typeof fetch;
   } catch {
     // x402 client packages not installed / version mismatch — degrade to free tier.
@@ -298,7 +328,7 @@ export function assertSafeBaseSwap(q: BaseSwapQuote, requestedAmount: string, ta
     if (!q.transaction.data.toLowerCase().includes(t.slice(2))) throw new Error("refusing: the swap does not pay out to this wallet");
   }
   if (!targets.has(to)) throw new Error(`refusing: swap transaction targets ${q.transaction.to}, not a known swap contract`);
-  if (q.transaction.chainId && Number(q.transaction.chainId) !== chainId) throw new Error(`refusing: not a${chain === "arbitrum" || chain === "ethereum" || chain === "optimism" ? "n" : ""} ${chain ? EVM_SWAP_CHAINS[chain].name : `chain ${chainId}`} transaction`);
+  if (!q.transaction.chainId || Number(q.transaction.chainId) !== chainId) throw new Error(`refusing: not a${chain === "arbitrum" || chain === "ethereum" || chain === "optimism" ? "n" : ""} ${chain ? EVM_SWAP_CHAINS[chain].name : `chain ${chainId}`} transaction`);
   if (q.needsApproval) {
     if (q.needsApproval.spender.toLowerCase() !== to) throw new Error(`refusing: approval spender ${q.needsApproval.spender} is not the swap contract`);
     if (q.needsApproval.token.toLowerCase() !== q.sell.address.toLowerCase()) throw new Error("refusing: approval is for a different token than the one sold");
@@ -311,6 +341,35 @@ export function assertSafeBaseSwap(q: BaseSwapQuote, requestedAmount: string, ta
   if (!(Number.isFinite(x) && Number.isFinite(y) && Math.abs(x - y) <= Math.max(1e-9, Math.abs(y) * 1e-9))) {
     throw new Error(`refusing: quote sells ${q.sell.amount}, not the ${requestedAmount} requested`);
   }
+}
+
+/** Decimal string → base units, exact (no rounding); null if it has more decimals than the token. */
+export function toBaseUnits(amount: string, decimals: number): bigint | null {
+  const m = /^(\d*)(?:\.(\d*))?$/.exec(amount.trim());
+  if (!m) return null;
+  const [, whole = "", frac = ""] = m;
+  const f = frac.replace(/0+$/, "");
+  if (f.length > decimals) return null;
+  return BigInt((whole || "0") + f.padEnd(decimals, "0"));
+}
+
+const symbolKey = (s: string) => s.normalize("NFKD").replace(/₮/g, "T").replace(/[^a-z0-9]/gi, "").toUpperCase();
+
+/**
+ * The checks only the signing wallet can make, run after assertSafeBaseSwap: the token sold
+ * is the one asked for, and the base units approved and sold are exactly the requested
+ * amount at the token's on-chain decimals (the quote's amountBaseUnits is what gets approved).
+ */
+export function assertSellMatches(q: BaseSwapQuote, requestedSell: string, requestedAmount: string, decimals: number): void {
+  const want = requestedSell.trim();
+  if (/^0x[0-9a-fA-F]{40}$/.test(want)) {
+    if (want.toLowerCase() !== q.sell.address.toLowerCase()) throw new Error(`refusing: the quote sells ${q.sell.address}, not ${want}`);
+  } else if (symbolKey(want) !== symbolKey(q.sell.symbol)) {
+    throw new Error(`refusing: the quote sells ${q.sell.symbol}, not ${want}`);
+  }
+  const units = toBaseUnits(requestedAmount, decimals);
+  if (units === null) throw new Error(`refusing: ${requestedAmount} has more decimals than the token (${decimals})`);
+  if (BigInt(q.sell.amountBaseUnits) !== units) throw new Error(`refusing: the quote approves/sells ${q.sell.amountBaseUnits} base units, not ${units}`);
 }
 
 // ---------------------------------------------------------------- safe swap

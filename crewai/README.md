@@ -51,6 +51,7 @@ across Base DEXes, approval step if needed, minimum out, fees); an unknown token
 sellability-checked first and a honeypot refused. `cross_chain_swap` returns a NEAR
 Intents deposit address for any-chain swaps. Both cost $0.01 USDC per quote over x402,
 so set `X402_EVM_PRIVATE_KEY` and install the `pay` extra. Funds never pass through us.
+The client signs only payments to x402 Bazaar (payTo 0x973a…12d6), in USDC on Base, at or under `X402_MAX_PRICE_USD` (default 0.05). Before an EVM `safe_swap` GO is returned, the tool checks the transaction targets a known swap contract on that chain, is for that chain id and taker, sells exactly the amount asked, and approves only the swap contract; otherwise it returns `unsafe_quote`.
 
 ### Paying per call
 

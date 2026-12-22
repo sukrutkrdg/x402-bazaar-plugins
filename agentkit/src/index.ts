@@ -12,6 +12,8 @@ import {
   TokenVerdictSchema,
   approveCalldata,
   assertSafeBaseSwap,
+  assertSellMatches,
+  type BaseSwapQuote,
   chainFromId,
   EVM_SWAP_CHAINS,
   getTokenVerdict,
@@ -26,6 +28,18 @@ import {
 } from "./core.js";
 
 export * from "./core.js";
+
+const NATIVE_SELL = "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
+const DECIMALS_ABI = [{ type: "function", name: "decimals", stateMutability: "view", inputs: [], outputs: [{ type: "uint8" }] }] as const;
+
+/** assertSafeBaseSwap plus what only the wallet can check: the token sold and its exact base units, from on-chain decimals. */
+async function verifyQuote(wp: EvmWalletProvider, q: BaseSwapQuote, sell: string, amount: string, taker: string, chainId: number): Promise<void> {
+  assertSafeBaseSwap(q, amount, taker, chainId);
+  const decimals = q.sell.address.toLowerCase() === NATIVE_SELL
+    ? 18 // every native coin we swap (ETH, BNB, POL, AVAX, S, BERA) has 18
+    : Number(await wp.readContract({ address: q.sell.address as `0x${string}`, abi: DECIMALS_ABI, functionName: "decimals" }));
+  assertSellMatches(q, sell, amount, decimals);
+}
 
 /**
  * Coinbase AgentKit action provider for x402 Bazaar.
@@ -55,7 +69,7 @@ export class X402BazaarActionProvider extends ActionProvider<WalletProvider> {
     name: "token_verdict_check",
     description:
       "Pre-trade safety check for a token on Base, Arbitrum, Ethereum, Optimism, BNB Chain, Polygon, Avalanche, Linea, Unichain, Sonic, Scroll, Berachain, World Chain or Solana before buying or approving it. " +
-      "Pass chain='base'|'arbitrum'|'ethereum'|'optimism'|'bsc'|'polygon'|'avalanche'|'linea'|'unichain'|'sonic'|'solana' (default base; a base58 token implies Solana). " +
+      "Pass chain='base'|'arbitrum'|'ethereum'|'optimism'|'bsc'|'polygon'|'avalanche'|'linea'|'unichain'|'sonic'|'scroll'|'berachain'|'worldchain'|'solana' (default base; a base58 token implies Solana). " +
       "Returns a SAFE / CAUTION / AVOID / UNKNOWN verdict with confidence, the reasons behind it, and a " +
       "recommended max position size — covering honeypot, sell-tax, owner/mint/freeze powers, LP-lock, " +
       "holder concentration and B20 seize/freeze. Powered by x402 Bazaar: $0.03 USDC/call over x402 " +
@@ -87,12 +101,12 @@ export class X402BazaarActionProvider extends ActionProvider<WalletProvider> {
     }
     const taker = wp.getAddress() as `0x${string}`;
     const signer: X402Signer = { address: taker, signTypedData: (m) => wp.signTypedData(m) };
-    const pay = await paidFetchForSigner(signer);
+    const pay = await paidFetchForSigner(signer, this.opts.maxPriceUsd);
 
     let q = await requestBaseSwap(args, taker, pay);
     if ("error" in q) return JSON.stringify(q);
     try {
-      assertSafeBaseSwap(q, args.amount, taker);
+      await verifyQuote(wp, q, args.sell, args.amount, taker, 8453);
     } catch (e) {
       return JSON.stringify({ error: "unsafe_quote", message: (e as Error).message });
     }
@@ -112,7 +126,7 @@ export class X402BazaarActionProvider extends ActionProvider<WalletProvider> {
       if ("error" in q) return JSON.stringify({ ...q, approvalTx });
       if (q.needsApproval) return JSON.stringify({ error: "approval_not_registered", approvalTx, message: "The approval did not register; nothing was swapped." });
       try {
-        assertSafeBaseSwap(q, args.amount, taker);
+        await verifyQuote(wp, q, args.sell, args.amount, taker, 8453);
       } catch (e) {
         return JSON.stringify({ error: "unsafe_quote", approvalTx, message: (e as Error).message });
       }
@@ -159,17 +173,17 @@ export class X402BazaarActionProvider extends ActionProvider<WalletProvider> {
     const net = wp.getNetwork();
     const chain = args.chain ?? chainFromId(net.chainId) ?? "base";
     const chainId = EVM_SWAP_CHAINS[chain].id;
-    if (net.chainId && net.chainId !== String(chainId)) {
+    if (net.chainId !== String(chainId)) {
       return JSON.stringify({ error: "wrong_network", message: `safe_swap on ${chain} needs a wallet on chain ${chainId}; this wallet is on ${net.networkId ?? net.chainId}.` });
     }
     args = { ...args, chain };
     const taker = wp.getAddress() as `0x${string}`;
-    const pay = await paidFetchForSigner({ address: taker, signTypedData: (m) => wp.signTypedData(m) });
+    const pay = await paidFetchForSigner({ address: taker, signTypedData: (m) => wp.signTypedData(m) }, this.opts.maxPriceUsd);
     let a = await requestSafeSwap(args, taker, pay);
     if ("error" in a) return JSON.stringify(a);
     if (a.decision !== "GO" || !a.quote) return JSON.stringify({ decision: a.decision, reason: a.reason, verdict: a.verdict, checks: a.checks });
     try {
-      assertSafeBaseSwap(a.quote, args.amount, taker, chainId);
+      await verifyQuote(wp, a.quote, args.sell, args.amount, taker, chainId);
     } catch (e) {
       return JSON.stringify({ error: "unsafe_quote", message: (e as Error).message });
     }
@@ -185,7 +199,7 @@ export class X402BazaarActionProvider extends ActionProvider<WalletProvider> {
       if (a.decision !== "GO" || !a.quote) return JSON.stringify({ decision: a.decision, reason: a.reason, approvalTx });
       if (a.quote.needsApproval) return JSON.stringify({ error: "approval_not_registered", approvalTx });
       try {
-        assertSafeBaseSwap(a.quote, args.amount, taker, chainId);
+        await verifyQuote(wp, a.quote, args.sell, args.amount, taker, chainId);
       } catch (e) {
         return JSON.stringify({ error: "unsafe_quote", approvalTx, message: (e as Error).message });
       }
@@ -231,7 +245,7 @@ export class X402BazaarActionProvider extends ActionProvider<WalletProvider> {
       return JSON.stringify({ error: "wrong_network", message: `stock_safe_swap runs on Base (8453); this wallet is on ${net.networkId ?? net.chainId}.` });
     }
     const taker = wp.getAddress() as `0x${string}`;
-    const pay = await paidFetchForSigner({ address: taker, signTypedData: (m) => wp.signTypedData(m) });
+    const pay = await paidFetchForSigner({ address: taker, signTypedData: (m) => wp.signTypedData(m) }, this.opts.maxPriceUsd);
     let a = await requestStockSafeSwap(args, taker, pay);
     if ("error" in a) return JSON.stringify(a);
     if (a.decision !== "GO") return JSON.stringify({ decision: a.decision, reason: a.reason, checks: a.checks });
@@ -290,7 +304,7 @@ export class X402BazaarActionProvider extends ActionProvider<WalletProvider> {
       return JSON.stringify({ error: "unsupported_wallet", message: "Paying for cross_chain_swap needs an EVM wallet with USDC on Base." });
     }
     const wp = walletProvider;
-    const pay = await paidFetchForSigner({ address: wp.getAddress() as `0x${string}`, signTypedData: (m) => wp.signTypedData(m) });
+    const pay = await paidFetchForSigner({ address: wp.getAddress() as `0x${string}`, signTypedData: (m) => wp.signTypedData(m) }, this.opts.maxPriceUsd);
     return requestCrossChainSwap(args, pay);
   }
 

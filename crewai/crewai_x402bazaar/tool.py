@@ -71,6 +71,38 @@ class TokenVerdictInput(BaseModel):
     )
 
 
+PAY_TO = "0x973a31858f4d2125f48c880542da11a2796f12d6"
+USDC_BASE = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
+MAX_PRICE_USD = float(os.getenv("X402_MAX_PRICE_USD", "0.05"))
+
+
+def _field(r, *names):
+    for n in names:
+        v = r.get(n) if isinstance(r, dict) else getattr(r, n, None)
+        if v is not None:
+            return v
+    return None
+
+
+def _pay_policy(_version, requirements):
+    """x402 payment policy: keep only requirements that pay x402 Bazaar in Base USDC under the cap."""
+    cap = int(round(MAX_PRICE_USD * 1_000_000))
+    keep = []
+    for r in requirements or []:
+        try:
+            amount = int(str(_field(r, "amount", "max_amount_required", "maxAmountRequired")))
+            if (
+                str(_field(r, "network")) == "eip155:8453"
+                and str(_field(r, "asset") or "").lower() == USDC_BASE
+                and str(_field(r, "pay_to", "payTo") or "").lower() == PAY_TO
+                and 0 <= amount <= cap
+            ):
+                keep.append(r)
+        except Exception:
+            continue
+    return keep
+
+
 def _paid_session():
     """x402-paying requests session if a funded wallet is configured, else None.
 
@@ -83,13 +115,15 @@ def _paid_session():
         return None
     try:
         from eth_account import Account  # type: ignore
-        from x402.clients import x402Client  # type: ignore
+        from x402 import x402ClientSync  # type: ignore
         from x402.http.clients import x402_requests  # type: ignore
         from x402.mechanisms.evm import EthAccountSigner  # type: ignore
         from x402.mechanisms.evm.exact.register import register_exact_evm_client  # type: ignore
 
-        client = x402Client()
+        client = x402ClientSync()
         register_exact_evm_client(client, EthAccountSigner(Account.from_key(pk)))
+        # Sign only payments to x402 Bazaar, in USDC on Base, at or under the cap.
+        client.register_policy(_pay_policy)
         return x402_requests(client)
     except Exception:
         return None
@@ -279,12 +313,63 @@ def safe_swap_call(sell: str, buy: str, amount: str, taker: str, chain: Optional
     if slippage_bps:
         params["slippage"] = slippage_bps
     r = _paid_get(endpoint, params)
+    if r.get("decision") == "GO" and c != "solana":
+        problem = _evm_swap_problem(r, c, sell, amount, taker)
+        if problem:
+            return {"error": "unsafe_quote", "message": f"refusing: {problem}"}
     if r.get("decision") == "GO":
         r["next"] = (
             "Sign and send `transaction` from the taker now (EVM chains: send approval first if quote.needsApproval, then call again; "
             "Solana: sign the base64 versioned transaction and send before lastValidBlockHeight)."
         )
     return r
+
+
+ALLOWANCE_HOLDER = "0x0000000000001ff3684f28c67538d4d072c22734"
+LCX_ROUTER = "0x0000000000b1ae06c96ab73ff4360d7aeaab56f0"
+NATIVE = "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+EVM_CHAIN_IDS = {
+    "base": 8453, "arbitrum": 42161, "ethereum": 1, "optimism": 10, "bsc": 56, "polygon": 137,
+    "avalanche": 43114, "linea": 59144, "unichain": 130, "sonic": 146, "scroll": 534352,
+    "berachain": 80094, "worldchain": 480,
+}
+LCX_CHAINS = {"base", "arbitrum", "ethereum", "optimism"}
+
+
+def _evm_swap_problem(r: dict, chain: str, sell: str, amount: str, taker: str) -> Optional[str]:
+    """Client-side check of a GO transaction before an agent signs it. Returns why it is unsafe, or None."""
+    tx = r.get("transaction") or {}
+    q = r.get("quote") or {}
+    to = str(tx.get("to") or "").lower()
+    allowed = {ALLOWANCE_HOLDER, LCX_ROUTER} if chain in LCX_CHAINS else {ALLOWANCE_HOLDER}
+    if to not in allowed:
+        return f"transaction targets {tx.get('to')}, not a known swap contract on {chain}"
+    if int(tx.get("chainId") or 0) != EVM_CHAIN_IDS[chain]:
+        return f"transaction is for chain {tx.get('chainId')}, not {chain} ({EVM_CHAIN_IDS[chain]})"
+    if str(tx.get("from") or taker).lower() != taker.lower():
+        return f"transaction was built for {tx.get('from')}, not {taker}"
+    qs = q.get("sell") or {}
+    sell_addr = str(qs.get("address") or "").lower()
+    if sell.lower().startswith("0x") and sell.lower() != sell_addr:
+        return f"quote sells {qs.get('address')}, not {sell}"
+    try:
+        if abs(float(qs.get("amount")) - float(amount)) > max(1e-9, abs(float(amount)) * 1e-9):
+            return f"quote sells {qs.get('amount')}, not {amount}"
+    except (TypeError, ValueError):
+        return "quote has no sell amount"
+    value = int(str(tx.get("value") or "0"), 0)
+    if sell_addr == NATIVE:
+        if value != int(str(qs.get("amountBaseUnits") or "-1")):
+            return "native value sent does not match the amount sold"
+    elif value != 0:
+        return "an ERC-20 sell must not send native value"
+    appr = q.get("needsApproval")
+    if appr:
+        if str(appr.get("spender") or "").lower() != to:
+            return "approval spender is not the swap contract"
+        if str(appr.get("token") or "").lower() != sell_addr:
+            return "approval is for a different token than the one sold"
+    return None
 
 
 class SafeSwapTool(BaseTool):
