@@ -15,7 +15,7 @@ export const BASE_CHAIN = "eip155:8453";
 /**
  * The EVM chains safe_swap runs on, mirroring 402.com.tr's chain table: chain id, the x402 Bazaar
  * endpoints, the explorer, and whether LCX Liberty DEX serves there. Where it does not (BNB Chain,
- * Polygon: its contracts are not deployed at the Base addresses) a swap may target only 0x's
+ * Polygon, Avalanche, Linea, Unichain, Sonic: its contracts are not deployed at the Base addresses) a swap may target only 0x's
  * AllowanceHolder. Every call settles in USDC on Base whatever chain it is about.
  */
 export const EVM_SWAP_CHAINS = {
@@ -25,6 +25,10 @@ export const EVM_SWAP_CHAINS = {
   optimism: { id: 10, name: "Optimism", safeSwap: "op-safe-swap", verdict: "op-token-verdict", explorer: "https://optimistic.etherscan.io", lcx: true },
   bsc: { id: 56, name: "BNB Chain", safeSwap: "bsc-safe-swap", verdict: "bsc-token-verdict", explorer: "https://bscscan.com", lcx: false },
   polygon: { id: 137, name: "Polygon", safeSwap: "polygon-safe-swap", verdict: "polygon-token-verdict", explorer: "https://polygonscan.com", lcx: false },
+  avalanche: { id: 43114, name: "Avalanche", safeSwap: "avax-safe-swap", verdict: "avax-token-verdict", explorer: "https://snowtrace.io", lcx: false },
+  linea: { id: 59144, name: "Linea", safeSwap: "linea-safe-swap", verdict: "linea-token-verdict", explorer: "https://lineascan.build", lcx: false },
+  unichain: { id: 130, name: "Unichain", safeSwap: "unichain-safe-swap", verdict: "unichain-token-verdict", explorer: "https://uniscan.xyz", lcx: false },
+  sonic: { id: 146, name: "Sonic", safeSwap: "sonic-safe-swap", verdict: "sonic-token-verdict", explorer: "https://sonicscan.org", lcx: false },
 } as const;
 export type EvmSwapChain = keyof typeof EVM_SWAP_CHAINS;
 export const EVM_CHAIN_KEYS = Object.keys(EVM_SWAP_CHAINS) as [EvmSwapChain, ...EvmSwapChain[]];
@@ -41,6 +45,10 @@ export const CHAIN_ENDPOINTS = {
   optimism: { endpoint: "op-token-verdict", param: "address" },
   bsc: { endpoint: "bsc-token-verdict", param: "address" },
   polygon: { endpoint: "polygon-token-verdict", param: "address" },
+  avalanche: { endpoint: "avax-token-verdict", param: "address" },
+  linea: { endpoint: "linea-token-verdict", param: "address" },
+  unichain: { endpoint: "unichain-token-verdict", param: "address" },
+  sonic: { endpoint: "sonic-token-verdict", param: "address" },
   solana: { endpoint: "sol-token-verdict", param: "mint" },
 } as const;
 /** Back-compat for importers of the old single URL. */
@@ -51,7 +59,7 @@ export const TokenVerdictSchema = z.object({
     .string()
     .regex(/^(0x[a-fA-F0-9]{40}|[1-9A-HJ-NP-Za-km-z]{32,44})$/, "An EVM 0x… token address or a Solana base58 mint"),
   chain: z
-    .enum(["base", "arbitrum", "ethereum", "optimism", "bsc", "polygon", "solana"])
+    .enum(["base", "arbitrum", "ethereum", "optimism", "bsc", "polygon", "avalanche", "linea", "unichain", "sonic", "solana"])
     .optional()
     .describe("Which chain the token is on. Default base; a base58 token implies solana."),
   amountUsd: z
@@ -306,7 +314,7 @@ export const SafeSwapSchema = BaseSwapSchema.omit({ force: true }).extend({
     .enum(EVM_CHAIN_KEYS)
     .optional()
     .describe(
-      "Chain to swap on: base (default), arbitrum, ethereum, optimism, bsc or polygon. Name tokens by symbol (the chain's majors: ETH/BNB/POL, USDC, USDT, WETH, WBTC, DAI…) or a 0x address.",
+      "Chain to swap on: base (default), arbitrum, ethereum, optimism, bsc, polygon, avalanche, linea, unichain or sonic. Name tokens by symbol (the chain's majors: ETH/BNB/POL/AVAX/S, USDC, USDT, WETH, WBTC, DAI…) or a 0x address.",
     ),
   minVerdict: z.enum(["SAFE", "CAUTION", "UNKNOWN"]).optional().describe("Weakest verdict you accept on the token bought (default CAUTION: AVOID and UNKNOWN are refused)"),
   maxTradeUsd: z.number().positive().optional().describe("Largest trade in USD (known when selling a stablecoin)"),

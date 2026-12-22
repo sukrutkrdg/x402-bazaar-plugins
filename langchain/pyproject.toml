@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "langchain-x402bazaar"
 version = "0.6.0"
-description = "LangChain tool for x402 Bazaar — pre-trade token-verdict (SAFE/CAUTION/AVOID) for Base, Arbitrum, Ethereum, Optimism, BNB Chain, Polygon and Solana tokens, guarded check-then-swap on all of them, paid per call over x402, plus cross-chain swaps."
+description = "LangChain tool for x402 Bazaar — pre-trade token-verdict (SAFE/CAUTION/AVOID) for Base, Arbitrum, Ethereum, Optimism, BNB Chain, Polygon, Avalanche, Linea, Unichain, Sonic and Solana tokens, guarded check-then-swap on all of them, paid per call over x402, plus cross-chain swaps."
 readme = "README.md"
 requires-python = ">=3.9"
 license = { text = "MIT" }
