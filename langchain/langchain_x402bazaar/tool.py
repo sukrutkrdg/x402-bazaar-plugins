@@ -29,11 +29,14 @@ CHAIN_ENDPOINTS = {
     "linea": ("linea-token-verdict", "address"),
     "unichain": ("unichain-token-verdict", "address"),
     "sonic": ("sonic-token-verdict", "address"),
+    "scroll": ("scroll-token-verdict", "address"),
+    "berachain": ("bera-token-verdict", "address"),
+    "worldchain": ("world-token-verdict", "address"),
     "solana": ("sol-token-verdict", "mint"),
 }
 
 # safe-swap endpoint per chain. Base, Arbitrum, Ethereum and Optimism route through the better of
-# 0x and LCX Liberty DEX; BNB Chain, Polygon, Avalanche, Linea, Unichain and Sonic through 0x; Solana through Jupiter.
+# 0x and LCX Liberty DEX; BNB Chain, Polygon, Avalanche, Linea, Unichain, Sonic, Scroll, Berachain and World Chain through 0x; Solana through Jupiter.
 SAFE_SWAP_ENDPOINTS = {
     "base": "safe-swap",
     "arbitrum": "arb-safe-swap",
@@ -45,6 +48,9 @@ SAFE_SWAP_ENDPOINTS = {
     "linea": "linea-safe-swap",
     "unichain": "unichain-safe-swap",
     "sonic": "sonic-safe-swap",
+    "scroll": "scroll-safe-swap",
+    "berachain": "bera-safe-swap",
+    "worldchain": "world-safe-swap",
     "solana": "sol-safe-swap",
 }
 
@@ -53,11 +59,11 @@ class TokenVerdictInput(BaseModel):
     address: str = Field(
         ...,
         pattern=r"^(0x[a-fA-F0-9]{40}|[1-9A-HJ-NP-Za-km-z]{32,44})$",
-        description="An EVM 0x… token address (Base, Arbitrum, Ethereum, Optimism, BNB Chain, Polygon, Avalanche, Linea, Unichain, Sonic) or a Solana base58 mint.",
+        description="An EVM 0x… token address (Base, Arbitrum, Ethereum, Optimism, BNB Chain, Polygon, Avalanche, Linea, Unichain, Sonic, Scroll, Berachain, World Chain) or a Solana base58 mint.",
     )
     chain: Optional[str] = Field(
         None,
-        description="Which chain: 'base' (default), 'arbitrum', 'ethereum', 'optimism', 'bsc', 'polygon', 'avalanche', 'linea', 'unichain', 'sonic' or 'solana'. A base58 token implies solana.",
+        description="Which chain: 'base' (default), 'arbitrum', 'ethereum', 'optimism', 'bsc', 'polygon', 'avalanche', 'linea', 'unichain', 'sonic', 'scroll', 'berachain', 'worldchain' or 'solana'. A base58 token implies solana.",
     )
     amount_usd: Optional[float] = Field(
         None,
@@ -94,7 +100,7 @@ def _paid_session():
 @tool(args_schema=TokenVerdictInput)
 def token_verdict(address: str, chain: Optional[str] = None, amount_usd: Optional[float] = None) -> dict:
     """Pre-trade safety check for a token on Base, Arbitrum, Ethereum, Optimism,
-    BNB Chain, Polygon, Avalanche, Linea, Unichain, Sonic or Solana before buying or approving it. Pass
+    BNB Chain, Polygon, Avalanche, Linea, Unichain, Sonic, Scroll, Berachain, World Chain or Solana before buying or approving it. Pass
     chain='base'|'arbitrum'|'ethereum'|'optimism'|'bsc'|'polygon'|'solana' (default
     base; a base58 token implies solana). Returns a SAFE / CAUTION / AVOID / UNKNOWN verdict with
     confidence, the reasons, and a recommended max position size (honeypot,
@@ -233,7 +239,7 @@ class SafeSwapInput(BaseModel):
     buy: str = Field(..., description="Token to buy: a symbol or a token address / mint. Its verdict is checked first.")
     amount: str = Field(..., pattern=r"^\d*\.?\d+$", description="Amount of the sell token in whole units.")
     taker: str = Field(..., description="The wallet that will sign: a 0x address on Base, or a base58 address on Solana.")
-    chain: Optional[str] = Field(None, description="'base' (default for a 0x taker), 'arbitrum', 'ethereum', 'optimism', 'bsc', 'polygon', 'avalanche', 'linea', 'unichain' or 'sonic' (0x taker; name tokens by the chain's major symbols — ETH/BNB/POL/AVAX/S, USDC, USDT, WETH, WBTC, DAI… — or a 0x address) or 'solana' (default for a base58 taker).")
+    chain: Optional[str] = Field(None, description="'base' (default for a 0x taker), 'arbitrum', 'ethereum', 'optimism', 'bsc', 'polygon', 'avalanche', 'linea', 'unichain', 'sonic', 'scroll', 'berachain' or 'worldchain' (0x taker; name tokens by the chain's major symbols — ETH/BNB/POL/AVAX/S/BERA, USDC, USDT, WETH, WBTC, DAI… — or a 0x address) or 'solana' (default for a base58 taker).")
     min_verdict: Optional[str] = Field(None, description="Weakest verdict accepted: SAFE, CAUTION (default) or UNKNOWN.")
     max_trade_usd: Optional[float] = Field(None, gt=0, description="Largest trade in USD (known when selling a stablecoin).")
     max_slippage_bps: Optional[int] = Field(None, ge=1, le=1000, description="Largest slippage accepted, in bps.")
@@ -274,7 +280,7 @@ def safe_swap(sell: str, buy: str, amount: str, taker: str, chain: Optional[str]
               max_trade_usd: Optional[float] = None, max_slippage_bps: Optional[int] = None,
               allow_tokens: Optional[List[str]] = None, slippage_bps: Optional[int] = None) -> dict:
     """Check, then swap, in one call — the safest way to buy a token on Base,
-    Arbitrum, Ethereum, Optimism, BNB Chain, Polygon, Avalanche, Linea, Unichain, Sonic or Solana. Runs the token verdict on what you buy, applies your rules
+    Arbitrum, Ethereum, Optimism, BNB Chain, Polygon, Avalanche, Linea, Unichain, Sonic, Scroll, Berachain, World Chain or Solana. Runs the token verdict on what you buy, applies your rules
     (min_verdict, max_trade_usd, max_slippage_bps, allow_tokens), and only on GO
     returns a guarded best-route transaction to sign (Base, Arbitrum, Ethereum, Optimism: 0x/LCX; BNB Chain, Polygon: 0x; Solana:
     Jupiter, decoded and checked). STOP names the failed rule and carries no

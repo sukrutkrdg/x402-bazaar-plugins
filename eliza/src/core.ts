@@ -7,7 +7,7 @@
 
 export const BASE_URL = "https://402.com.tr/api/x402";
 export const TOKEN_VERDICT_URL = `${BASE_URL}/token-verdict`; // back-compat
-export type Chain = "base" | "arbitrum" | "ethereum" | "optimism" | "bsc" | "polygon" | "avalanche" | "linea" | "unichain" | "sonic" | "solana";
+export type Chain = "base" | "arbitrum" | "ethereum" | "optimism" | "bsc" | "polygon" | "avalanche" | "linea" | "unichain" | "sonic" | "scroll" | "berachain" | "worldchain" | "solana";
 /** token-verdict endpoint + token param per chain. All settle in USDC on Base. */
 export const CHAIN_ENDPOINTS: Record<Chain, { endpoint: string; param: string }> = {
   base: { endpoint: "token-verdict", param: "address" },
@@ -20,6 +20,9 @@ export const CHAIN_ENDPOINTS: Record<Chain, { endpoint: string; param: string }>
   linea: { endpoint: "linea-token-verdict", param: "address" },
   unichain: { endpoint: "unichain-token-verdict", param: "address" },
   sonic: { endpoint: "sonic-token-verdict", param: "address" },
+  scroll: { endpoint: "scroll-token-verdict", param: "address" },
+  berachain: { endpoint: "bera-token-verdict", param: "address" },
+  worldchain: { endpoint: "world-token-verdict", param: "address" },
   solana: { endpoint: "sol-token-verdict", param: "mint" },
 };
 

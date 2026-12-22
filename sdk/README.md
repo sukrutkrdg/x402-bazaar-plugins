@@ -3,7 +3,7 @@
 The **one-line pre-trade safety gate** for any trading bot or dApp. Call it before
 every buy — your users never ape into a honeypot.
 
-`SAFE / CAUTION / AVOID / UNKNOWN` for any token on **Base, Arbitrum, Ethereum, Optimism, BNB Chain, Polygon, Avalanche, Linea, Unichain, Sonic or Solana**, from
+`SAFE / CAUTION / AVOID / UNKNOWN` for any token on **Base, Arbitrum, Ethereum, Optimism, BNB Chain, Polygon, Avalanche, Linea, Unichain, Sonic, Scroll, Berachain, World Chain or Solana**, from
 [x402 Bazaar](https://402.com.tr). **Free daily tier** (no wallet, no signup), zero
 dependencies, built-in cache.
 
@@ -37,7 +37,7 @@ await tokenVerdict("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48", { chain: "ether
 
 | Option | Default | What |
 |---|---|---|
-| `chain` | `"base"` | `base` / `arbitrum` / `ethereum` / `optimism` / `bsc` / `polygon` / `avalanche` / `linea` / `unichain` / `sonic` / `solana`. Base58 tokens auto-detect as `solana`. |
+| `chain` | `"base"` | `base` / `arbitrum` / `ethereum` / `optimism` / `bsc` / `polygon` / `avalanche` / `linea` / `unichain` / `sonic` / `scroll` / `berachain` / `worldchain` / `solana`. Base58 tokens auto-detect as `solana`. |
 | `creditToken` | — | `x-credit-token` for **unlimited paid** calls (buy a pack at `/api/x402/buy-credits`). Omit to use the free daily tier. |
 | `cacheMs` | `60000` | A bot polling one token won't re-spend. `0` disables. |
 | `allowCaution` | `true` | `isSafeToTrade`: treat CAUTION as tradeable. |
@@ -46,4 +46,4 @@ await tokenVerdict("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48", { chain: "ether
 Free tier = 1 call/token/day per IP. At volume, buy a credit pack once and pass
 `creditToken` — no per-call signature, no wallet in your hot path. MIT licensed.
 
-Part of [x402 Bazaar](https://402.com.tr) — 270+ pay-per-call APIs for AI agents on Base, Arbitrum, Ethereum, Optimism, BNB Chain, Polygon, Avalanche, Linea, Unichain, Sonic, Solana, Robinhood Chain & NEAR.
+Part of [x402 Bazaar](https://402.com.tr) — 270+ pay-per-call APIs for AI agents on Base, Arbitrum, Ethereum, Optimism, BNB Chain, Polygon, Avalanche, Linea, Unichain, Sonic, Scroll, Berachain, World Chain, Solana, Robinhood Chain & NEAR.

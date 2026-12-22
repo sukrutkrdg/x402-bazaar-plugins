@@ -3,11 +3,11 @@
  *
  * Drop into any Node app (Telegram bot, dApp backend, launchpad) and call before
  * every buy: SAFE / CAUTION / AVOID / UNKNOWN for any token on Base, Arbitrum,
- * Ethereum, Optimism, BNB Chain, Polygon, Avalanche, Linea, Unichain, Sonic or Solana. Free daily tier by default (no wallet, no signup); pass a creditToken
+ * Ethereum, Optimism, BNB Chain, Polygon, Avalanche, Linea, Unichain, Sonic, Scroll, Berachain, World Chain or Solana. Free daily tier by default (no wallet, no signup); pass a creditToken
  * for unlimited paid calls. Zero dependencies, built-in cache. Not financial advice.
  */
 
-export type Chain = "base" | "solana" | "arbitrum" | "ethereum" | "optimism" | "bsc" | "polygon" | "avalanche" | "linea" | "unichain" | "sonic";
+export type Chain = "base" | "solana" | "arbitrum" | "ethereum" | "optimism" | "bsc" | "polygon" | "avalanche" | "linea" | "unichain" | "sonic" | "scroll" | "berachain" | "worldchain";
 export type VerdictLevel = "SAFE" | "CAUTION" | "AVOID" | "UNKNOWN";
 
 export interface TokenVerdict {
@@ -23,7 +23,7 @@ export interface TokenVerdict {
 }
 
 export interface VerdictOptions {
-  /** base (default), arbitrum, ethereum, optimism, bsc, polygon, avalanche, linea, unichain, sonic or solana. Base58 tokens auto-detect as solana. */
+  /** base (default), arbitrum, ethereum, optimism, bsc, polygon, avalanche, linea, unichain, sonic, scroll, berachain, worldchain or solana. Base58 tokens auto-detect as solana. */
   chain?: Chain;
   /** x-credit-token for unlimited PAID calls; omit to use the free daily tier. */
   creditToken?: string;
@@ -47,6 +47,9 @@ const ENDPOINT: Record<Chain, string> = {
   linea: "linea-token-verdict",
   unichain: "unichain-token-verdict",
   sonic: "sonic-token-verdict",
+  scroll: "scroll-token-verdict",
+  berachain: "bera-token-verdict",
+  worldchain: "world-token-verdict",
 };
 const PARAM = (c: Chain) => (c === "solana" ? "mint" : "address");
 const BASE58 = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
