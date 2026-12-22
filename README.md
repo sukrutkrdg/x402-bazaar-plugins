@@ -1,5 +1,7 @@
 # x402 Bazaar — agent framework plugins
 
+> **Guarded swaps for AI agents.** `safe-swap` (Base + 12 more EVM chains), `sol-safe-swap`, `stock-safe-swap` (tokenized stocks & ETFs, pay USDC or ETH) and `near-swap` (cross-chain) return a ready-to-sign transaction only after the token **and** the route pass checks; a refused swap is not charged. Try it at [402.com.tr/swap](https://402.com.tr/swap).
+
 Drop-in tools that give any AI agent — or any trading bot — the
 [x402 Bazaar](https://402.com.tr) **token-verdict**: a one-call pre-trade safety
 check (SAFE / CAUTION / AVOID) for any token on **Base, Arbitrum, Ethereum, Optimism, BNB Chain, Polygon, Avalanche, Linea, Unichain, Sonic, Scroll, Berachain, World Chain or Solana**, paid per
