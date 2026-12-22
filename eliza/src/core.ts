@@ -26,6 +26,65 @@ export const CHAIN_ENDPOINTS: Record<Chain, { endpoint: string; param: string }>
   solana: { endpoint: "sol-token-verdict", param: "mint" },
 };
 
+/**
+ * Chain names as people write them, most specific first. Short or ambiguous words
+ * (eth, op, sol, arb, avax, bera, bnb, matic) count only after "on", so "swap ETH
+ * for 0x…" is not read as Ethereum.
+ */
+const CHAIN_WORDS: [RegExp, Chain][] = [
+  [/\bworld ?chain\b/i, "worldchain"],
+  [/\bberachain\b/i, "berachain"],
+  [/\barbitrum\b/i, "arbitrum"],
+  [/\bethereum\b|\beth(?:ereum)? mainnet\b/i, "ethereum"],
+  [/\boptimism\b/i, "optimism"],
+  [/\bbnb ?chain\b|\bbinance smart chain\b|\bbsc\b/i, "bsc"],
+  [/\bpolygon\b/i, "polygon"],
+  [/\bavalanche\b/i, "avalanche"],
+  [/\blinea\b/i, "linea"],
+  [/\bunichain\b/i, "unichain"],
+  [/\bon sonic\b|\bsonic chain\b/i, "sonic"],
+  [/\bon scroll\b|\bscroll chain\b/i, "scroll"],
+  [/\bsolana\b/i, "solana"],
+  [/\bon (?:eth)\b/i, "ethereum"],
+  [/\bon op\b/i, "optimism"],
+  [/\bon arb\b/i, "arbitrum"],
+  [/\bon (?:bnb|binance)\b/i, "bsc"],
+  [/\bon matic\b/i, "polygon"],
+  [/\bon avax\b/i, "avalanche"],
+  [/\bon bera\b/i, "berachain"],
+  [/\bon world\b/i, "worldchain"],
+  [/\bon sol\b/i, "solana"],
+  [/\bbase\b/i, "base"],
+];
+
+/** The chain a message names, or null. The earliest mention wins. */
+export function chainFromText(text: string): Chain | null {
+  let best: { at: number; chain: Chain } | null = null;
+  for (const [re, chain] of CHAIN_WORDS) {
+    const m = re.exec(text);
+    if (m && (!best || m.index < best.at)) best = { at: m.index, chain };
+  }
+  return best?.chain ?? null;
+}
+
+const EVM_ADDRESS_RE = /0x[a-fA-F0-9]{40}/;
+const SOLANA_MINT_RE = /(?<![1-9A-HJ-NP-Za-km-z])[1-9A-HJ-NP-Za-km-z]{32,44}(?![1-9A-HJ-NP-Za-km-z])/;
+
+/**
+ * The token and chain a message asks about: an EVM 0x… address (on the chain the
+ * message names, Base by default; a Solana mention with an 0x address is ignored)
+ * or a Solana base58 mint.
+ */
+export function tokenFromText(text: string): { address: string; chain: Chain } | null {
+  const evm = text.match(EVM_ADDRESS_RE)?.[0];
+  if (evm) {
+    const named = chainFromText(text);
+    return { address: evm, chain: named && named !== "solana" ? named : "base" };
+  }
+  const mint = text.match(SOLANA_MINT_RE)?.[0];
+  return mint ? { address: mint, chain: "solana" } : null;
+}
+
 export interface TokenVerdict {
   address: string;
   verdict: "SAFE" | "CAUTION" | "AVOID" | "UNKNOWN";
@@ -38,9 +97,9 @@ export interface TokenVerdict {
 }
 
 /**
- * Fetch a token-verdict for a Base ERC-20 address.
+ * Fetch a token-verdict.
  *
- * @param address - The 0x… Base token contract address.
+ * @param address - An EVM 0x… token address, or a Solana base58 mint.
  * @param amountUsd - Optional intended trade size in USD.
  * @returns The parsed verdict.
  */
@@ -51,6 +110,9 @@ export async function getTokenVerdict(address: string, amountUsd?: number, chain
   const qs = new URLSearchParams({ [param]: address, free: "1" });
   if (amountUsd != null) qs.set("amountUsd", String(amountUsd));
   const res = await fetch(`${BASE_URL}/${endpoint}?${qs.toString()}`, { method: "GET" });
+  if (res.status === 402) {
+    throw new Error("the free daily call for this check is used up (1 per day per IP). For unmetered calls pay $0.03 over x402 with x402-bazaar-agentkit or the x402 Bazaar MCP server");
+  }
   if (!res.ok) throw new Error(`x402 Bazaar request failed (${res.status})`);
   const json = (await res.json()) as { data?: TokenVerdict } & TokenVerdict;
   return (json.data ?? json) as TokenVerdict;

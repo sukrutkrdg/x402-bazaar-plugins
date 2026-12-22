@@ -35,6 +35,7 @@ jobs:
         run: |
           if [ -f package-lock.json ]; then npm ci; else npm install; fi
           npm run build
+          node --test test/detect.test.mjs
       - name: Publish (skip if this version is already on npm)
         run: |
           V=$(node -p "require('./package.json').version")
