@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "langchain-x402bazaar"
-version = "0.6.0"
+version = "0.7.0"
 description = "LangChain tool for x402 Bazaar — pre-trade token-verdict (SAFE/CAUTION/AVOID) for Base, Arbitrum, Ethereum, Optimism, BNB Chain, Polygon, Avalanche, Linea, Unichain, Sonic, Scroll, Berachain, World Chain and Solana tokens, guarded check-then-swap on all of them, paid per call over x402, plus cross-chain swaps."
 readme = "README.md"
 requires-python = ">=3.9"
@@ -14,7 +14,7 @@ keywords = ["x402", "langchain", "base", "token-safety", "honeypot", "rug", "tok
 dependencies = ["langchain-core>=0.3.0", "requests>=2.31.0", "pydantic>=2.0.0"]
 
 [project.optional-dependencies]
-pay = ["x402>=0.1.0", "eth-account>=0.11.0"]
+pay = ["x402[extensions]>=0.1.0", "eth-account>=0.11.0"]
 
 [project.urls]
 Homepage = "https://402.com.tr"

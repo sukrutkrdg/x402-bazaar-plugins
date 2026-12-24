@@ -103,6 +103,19 @@ def _pay_policy(_version, requirements):
     return keep
 
 
+BUILDER_CODE = "bc_pa0gqlv1"  # x402 Bazaar's Base Builder Code, attached to payments as ERC-8021 `s`
+
+
+def _add_builder_code(client) -> None:
+    """Attribute payments this tool makes to x402 Bazaar. Optional: skipped without x402[extensions]."""
+    try:
+        from x402.extensions.builder_code import BuilderCodeClientExtension  # type: ignore
+
+        client.register_extension(BuilderCodeClientExtension(BUILDER_CODE))
+    except Exception:
+        pass
+
+
 def _paid_session():
     """Return an x402-paying ``requests`` session if a funded wallet is
     configured (env ``X402_EVM_PRIVATE_KEY`` + the ``pay`` extra installed),
@@ -126,6 +139,7 @@ def _paid_session():
         register_exact_evm_client(client, EthAccountSigner(Account.from_key(pk)))
         # Sign only payments to x402 Bazaar, in USDC on Base, at or under the cap.
         client.register_policy(_pay_policy)
+        _add_builder_code(client)
         return x402_requests(client)
     except Exception:
         return None
@@ -386,6 +400,8 @@ class StockSafeSwapInput(BaseModel):
     not_us_person: bool = Field(..., description="Must be True: the person this agent trades for is NOT a US person. Never set it without that statement.")
     max_trade_usd: Optional[float] = Field(None, gt=0, description="Largest trade in USD.")
     slippage_bps: Optional[int] = Field(None, ge=1, le=300)
+    limit_price: Optional[float] = Field(None, gt=0, description="Your limit in USD per share, on the worst fill: the most a buy pays, the least a sell receives.")
+    max_premium_bps: Optional[int] = Field(None, ge=0, le=500, description="The most the worst fill may sit against the reference price, in bps.")
 
 
 def stock_unsafe_reason(answer: dict, taker: str) -> Optional[str]:
@@ -411,7 +427,8 @@ def stock_unsafe_reason(answer: dict, taker: str) -> Optional[str]:
 
 
 def stock_safe_swap_call(sell: str, buy: str, amount: str, taker: str, not_us_person: bool,
-                         max_trade_usd: Optional[float] = None, slippage_bps: Optional[int] = None) -> dict:
+                         max_trade_usd: Optional[float] = None, slippage_bps: Optional[int] = None,
+                         limit_price: Optional[float] = None, max_premium_bps: Optional[int] = None) -> dict:
     if not_us_person is not True:
         return {"decision": "STOP", "reason": "Tokenized stocks are not offered to US persons: not_us_person must be True.", "transaction": None}
     params: dict = {"sell": sell, "buy": buy, "amount": amount, "taker": taker, "notUsPerson": "1"}
@@ -419,6 +436,10 @@ def stock_safe_swap_call(sell: str, buy: str, amount: str, taker: str, not_us_pe
         params["maxTradeUsd"] = max_trade_usd
     if slippage_bps:
         params["slippage"] = slippage_bps
+    if limit_price:
+        params["limitPrice"] = limit_price
+    if max_premium_bps is not None:
+        params["maxPremiumBps"] = max_premium_bps
     r = _paid_get("stock-safe-swap", params)
     if r.get("decision") == "GO":
         bad = stock_unsafe_reason(r, taker)
@@ -433,7 +454,8 @@ def stock_safe_swap_call(sell: str, buy: str, amount: str, taker: str, not_us_pe
 
 @tool("stock_safe_swap", args_schema=StockSafeSwapInput)
 def stock_safe_swap(sell: str, buy: str, amount: str, taker: str, not_us_person: bool,
-                    max_trade_usd: Optional[float] = None, slippage_bps: Optional[int] = None) -> dict:
+                    max_trade_usd: Optional[float] = None, slippage_bps: Optional[int] = None,
+                    limit_price: Optional[float] = None, max_premium_bps: Optional[int] = None) -> dict:
     """Buy or sell a Coinbase tokenized stock (NVDA, AAPL, GOOGL, META, MSFT…) on
     Base, checked first. ONLY for people who are not US persons: set
     not_us_person=True only when the user has said so; requests from the US are
@@ -442,4 +464,4 @@ def stock_safe_swap(sell: str, buy: str, amount: str, taker: str, not_us_person:
     route's guaranteed minimum; GO carries a LiFi transaction to sign, checked to
     go only to the LiFi Diamond and pay only the taker. Stocks without a live Base
     pool get STOP. $0.05 USDC per call over x402."""
-    return stock_safe_swap_call(sell, buy, amount, taker, not_us_person, max_trade_usd, slippage_bps)
+    return stock_safe_swap_call(sell, buy, amount, taker, not_us_person, max_trade_usd, slippage_bps, limit_price, max_premium_bps)

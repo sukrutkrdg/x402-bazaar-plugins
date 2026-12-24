@@ -137,9 +137,25 @@ export async function paidFetchForSigner(signer: X402Signer, maxPriceUsd: number
     const client = new coreMod.x402Client();
     client.register("eip155:*", new evmMod.ExactEvmScheme(signer));
     client.registerPolicy(payPolicy(maxPriceUsd));
+    await addBuilderCode(client);
     return fetchMod.wrapFetchWithPayment(fetch, client) as typeof fetch;
   } catch {
     return null;
+  }
+}
+
+/** x402 Bazaar's Base Builder Code: attached to payments this plugin makes (ERC-8021 `s`). */
+export const BUILDER_CODE = "bc_pa0gqlv1";
+
+/** Attach our Builder Code to every payment. Optional: skipped if @x402/extensions is absent. */
+async function addBuilderCode(client: { registerExtension?: (e: unknown) => unknown }): Promise<void> {
+  try {
+    const ext = await dynImport("@x402/extensions/builder-code");
+    if (typeof client.registerExtension === "function" && ext.BuilderCodeClientExtension) {
+      client.registerExtension(new ext.BuilderCodeClientExtension(BUILDER_CODE));
+    }
+  } catch {
+    // not installed: pay without attribution
   }
 }
 
@@ -156,6 +172,7 @@ async function buildPaidFetch(opts: X402BazaarOptions): Promise<typeof fetch | n
     const client = new coreMod.x402Client();
     client.register("eip155:*", new evmMod.ExactEvmScheme(signer));
     client.registerPolicy(payPolicy(opts.maxPriceUsd ?? DEFAULT_MAX_PRICE_USD));
+    await addBuilderCode(client);
     return fetchMod.wrapFetchWithPayment(fetch, client) as typeof fetch;
   } catch {
     // x402 client packages not installed / version mismatch — degrade to free tier.
@@ -428,6 +445,8 @@ export const StockSafeSwapSchema = z.object({
     .describe("Required: the person this agent trades for is NOT a US person. Tokenized stocks are not offered to US persons; never set this without that statement."),
   maxTradeUsd: z.number().positive().optional().describe("Largest trade in USD"),
   slippageBps: z.number().int().min(1).max(300).optional().describe("Max slippage in bps"),
+  limitPrice: z.number().positive().optional().describe("Your limit in USD per share, on the worst fill: the most a buy pays, the least a sell receives"),
+  maxPremiumBps: z.number().int().min(0).max(500).optional().describe("The most the worst fill may sit against the reference price, in bps"),
 });
 export type StockSafeSwapArgs = z.infer<typeof StockSafeSwapSchema>;
 
@@ -446,6 +465,8 @@ export async function requestStockSafeSwap(args: StockSafeSwapArgs, taker: strin
   const qs = new URLSearchParams({ sell: p.sell, buy: p.buy, amount: p.amount, taker, notUsPerson: "1" });
   if (p.maxTradeUsd) qs.set("maxTradeUsd", String(p.maxTradeUsd));
   if (p.slippageBps) qs.set("slippage", String(p.slippageBps));
+  if (p.limitPrice) qs.set("limitPrice", String(p.limitPrice));
+  if (p.maxPremiumBps !== undefined) qs.set("maxPremiumBps", String(p.maxPremiumBps));
   if (!paidFetch) return { error: "payment_required", message: "stock-safe-swap costs $0.05 USDC per call over x402 (settles on Base)." };
   const res = await paidFetch(`${BASE_URL}/stock-safe-swap?${qs}`, { method: "GET" });
   const body: any = await res.json().catch(() => ({}));
