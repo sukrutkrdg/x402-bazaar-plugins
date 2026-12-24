@@ -48,9 +48,9 @@ buys or approves any Base token.
 - `safe_swap` — **check, then swap** in one step: verdict on the token bought, your
   rules (`minVerdict`, `maxTradeUsd`, `maxSlippageBps`, `allowTokens`), then a guarded
   best-route transaction this wallet approves and sends. STOP sends nothing. $0.04.
-  Works on Base, Arbitrum, Ethereum, Optimism, BNB Chain, Polygon, Avalanche, Linea, Unichain, Sonic, Scroll, Berachain and World Chain (`chain: "ethereum"` etc., or the wallet's network).
+  Works on Base, Arbitrum, Ethereum, Optimism, BNB Chain, Polygon, Avalanche, Linea, Unichain, Sonic, Scroll, Berachain, World Chain and Robinhood Chain (`chain: "ethereum"` etc., or the wallet's network).
   The returned transaction is checked again in the plugin (target contract, chain id, payout to this wallet, amount sold)
-  before the wallet signs; on chains without LCX (BNB Chain, Polygon, Avalanche, Linea, Unichain, Sonic, Scroll, Berachain, World Chain) only 0x's AllowanceHolder is accepted.
+  before the wallet signs; on chains without LCX (BNB Chain, Polygon, Avalanche, Linea, Unichain, Sonic, Scroll, Berachain, World Chain, Robinhood Chain) only 0x's AllowanceHolder is accepted.
 - `stock_safe_swap` — buy or sell a **Coinbase tokenized stock** (NVDA, AAPL, GOOGL…) on
   Base, checked first: stock checks, price vs Chainlink, a LiFi transaction checked to go
   only to the LiFi Diamond and pay only this wallet. **Non-US persons only**: requires
@@ -79,4 +79,7 @@ quote, no separate key; install `@x402/fetch @x402/core @x402/evm`):
 - **Payment is pinned.** Every payment goes only to x402 Bazaar's payTo, in USDC on Base, at or under `maxPriceUsd` (default 0.05). Before signing a swap the wallet also checks the token sold and the exact base units approved (from the token's on-chain decimals).
 - **Base mainnet** (`eip155:8453`), settled in USDC.
 
-Part of [x402 Bazaar](https://402.com.tr) — 270+ pay-per-call APIs for AI agents on Base, Arbitrum, Ethereum, Optimism, BNB Chain, Polygon, Avalanche, Linea, Unichain, Sonic, Scroll, Berachain, World Chain, Solana, Robinhood Chain & NEAR. MIT licensed.
+
+**0.7.1 (24 Dec 2026):** Robinhood Chain (`chain: "robinhood"`, id 4663) for `token_verdict_check` and `safe_swap`; the verdict flags fake USDG. **0.7.0:** Builder Code `bc_pa0gqlv1` on every x402 payment (install `@x402/extensions`), `limitPrice` / `maxPremiumBps` on `stock_safe_swap`.
+
+Part of [x402 Bazaar](https://402.com.tr) — 284 pay-per-call APIs for AI agents on Base, Arbitrum, Ethereum, Optimism, BNB Chain, Polygon, Avalanche, Linea, Unichain, Sonic, Scroll, Berachain, World Chain, Robinhood Chain, Solana, Robinhood Chain & NEAR. MIT licensed.

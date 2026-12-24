@@ -1,6 +1,6 @@
 {
   "name": "x402-bazaar-verdict",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "One-line pre-trade safety gate for trading bots — SAFE/CAUTION/AVOID for any token on Base, Arbitrum, Ethereum, Optimism, BNB Chain, Polygon, Avalanche, Linea, Unichain, Sonic, Scroll, Berachain, World Chain or Solana. Free daily tier, zero deps.",
   "type": "module",
   "main": "./dist/index.js",

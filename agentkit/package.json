@@ -1,6 +1,6 @@
 {
   "name": "x402-bazaar-agentkit",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "description": "Coinbase AgentKit action provider for x402 Bazaar — pre-trade token-verdict (SAFE/CAUTION/AVOID) for Base, Arbitrum, Ethereum, Optimism, BNB Chain, Polygon, Avalanche, Linea, Unichain, Sonic, Scroll, Berachain, World Chain and Solana tokens, plus guarded check-then-swap on those thirteen EVM chains, best-route swaps on Base and cross-chain swaps, paid per call over x402.",
   "license": "MIT",
   "type": "module",

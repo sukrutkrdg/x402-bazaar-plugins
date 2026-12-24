@@ -15,7 +15,7 @@ export const BASE_CHAIN = "eip155:8453";
 /**
  * The EVM chains safe_swap runs on, mirroring 402.com.tr's chain table: chain id, the x402 Bazaar
  * endpoints, the explorer, and whether LCX Liberty DEX serves there. Where it does not (BNB Chain,
- * Polygon, Avalanche, Linea, Unichain, Sonic, Scroll, Berachain, World Chain: its contracts are not deployed at the Base addresses) a swap may target only 0x's
+ * Polygon, Avalanche, Linea, Unichain, Sonic, Scroll, Berachain, World Chain, Robinhood Chain: its contracts are not deployed at the Base addresses) a swap may target only 0x's
  * AllowanceHolder. Every call settles in USDC on Base whatever chain it is about.
  */
 export const EVM_SWAP_CHAINS = {
@@ -32,6 +32,7 @@ export const EVM_SWAP_CHAINS = {
   scroll: { id: 534352, name: "Scroll", safeSwap: "scroll-safe-swap", verdict: "scroll-token-verdict", explorer: "https://scrollscan.com", lcx: false },
   berachain: { id: 80094, name: "Berachain", safeSwap: "bera-safe-swap", verdict: "bera-token-verdict", explorer: "https://berascan.com", lcx: false },
   worldchain: { id: 480, name: "World Chain", safeSwap: "world-safe-swap", verdict: "world-token-verdict", explorer: "https://worldscan.org", lcx: false },
+  robinhood: { id: 4663, name: "Robinhood Chain", safeSwap: "rh-safe-swap", verdict: "rh-token-verdict", explorer: "https://robinhoodchain.blockscout.com", lcx: false },
 } as const;
 export type EvmSwapChain = keyof typeof EVM_SWAP_CHAINS;
 export const EVM_CHAIN_KEYS = Object.keys(EVM_SWAP_CHAINS) as [EvmSwapChain, ...EvmSwapChain[]];
@@ -55,6 +56,7 @@ export const CHAIN_ENDPOINTS = {
   scroll: { endpoint: "scroll-token-verdict", param: "address" },
   berachain: { endpoint: "bera-token-verdict", param: "address" },
   worldchain: { endpoint: "world-token-verdict", param: "address" },
+  robinhood: { endpoint: "rh-token-verdict", param: "address" },
   solana: { endpoint: "sol-token-verdict", param: "mint" },
 } as const;
 /** Back-compat for importers of the old single URL. */
@@ -65,7 +67,7 @@ export const TokenVerdictSchema = z.object({
     .string()
     .regex(/^(0x[a-fA-F0-9]{40}|[1-9A-HJ-NP-Za-km-z]{32,44})$/, "An EVM 0x… token address or a Solana base58 mint"),
   chain: z
-    .enum(["base", "arbitrum", "ethereum", "optimism", "bsc", "polygon", "avalanche", "linea", "unichain", "sonic", "scroll", "berachain", "worldchain", "solana"])
+    .enum(["base", "arbitrum", "ethereum", "optimism", "bsc", "polygon", "avalanche", "linea", "unichain", "sonic", "scroll", "berachain", "worldchain", "robinhood", "solana"])
     .optional()
     .describe("Which chain the token is on. Default base; a base58 token implies solana."),
   amountUsd: z
@@ -396,7 +398,7 @@ export const SafeSwapSchema = BaseSwapSchema.omit({ force: true }).extend({
     .enum(EVM_CHAIN_KEYS)
     .optional()
     .describe(
-      "Chain to swap on: base (default), arbitrum, ethereum, optimism, bsc, polygon, avalanche, linea, unichain, sonic, scroll, berachain or worldchain. Name tokens by symbol (the chain's majors: ETH/BNB/POL/AVAX/S/BERA, USDC, USDT, WETH, WBTC, DAI…) or a 0x address.",
+      "Chain to swap on: base (default), arbitrum, ethereum, optimism, bsc, polygon, avalanche, linea, unichain, sonic, scroll, berachain, worldchain or robinhood. Name tokens by symbol (the chain's majors: ETH/BNB/POL/AVAX/S/BERA, USDC, USDT, WETH, WBTC, DAI…) or a 0x address.",
     ),
   minVerdict: z.enum(["SAFE", "CAUTION", "UNKNOWN"]).optional().describe("Weakest verdict you accept on the token bought (default CAUTION: AVOID and UNKNOWN are refused)"),
   maxTradeUsd: z.number().positive().optional().describe("Largest trade in USD (known when selling a stablecoin)"),

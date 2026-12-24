@@ -14,7 +14,7 @@ export * from "./core.js";
 const CHAIN_NAMES: Record<string, string> = {
   base: "Base", arbitrum: "Arbitrum", ethereum: "Ethereum", optimism: "Optimism", bsc: "BNB Chain", polygon: "Polygon",
   avalanche: "Avalanche", linea: "Linea", unichain: "Unichain", sonic: "Sonic", scroll: "Scroll", berachain: "Berachain",
-  worldchain: "World Chain", solana: "Solana",
+  worldchain: "World Chain", robinhood: "Robinhood Chain", solana: "Solana",
 };
 
 /**
@@ -25,7 +25,7 @@ export const tokenVerdictAction: Action = {
   similes: ["CHECK_TOKEN", "TOKEN_SAFETY", "RUG_CHECK", "HONEYPOT_CHECK", "IS_TOKEN_SAFE"],
   description:
     "Pre-trade safety check for a token on Base, Arbitrum, Ethereum, Optimism, BNB Chain, Polygon, " +
-    "Avalanche, Linea, Unichain, Sonic, Scroll, Berachain, World Chain or Solana: returns a SAFE / " +
+    "Avalanche, Linea, Unichain, Sonic, Scroll, Berachain, World Chain, Robinhood Chain or Solana: returns a SAFE / " +
     "CAUTION / AVOID / UNKNOWN verdict with the reasons and a recommended max position size. Use when " +
     "the user asks whether a token (0x… address, or a Solana mint) is safe to buy, or before buying or " +
     "approving one. Name the chain in the message (e.g. 'on Arbitrum'); 0x addresses default to Base.",

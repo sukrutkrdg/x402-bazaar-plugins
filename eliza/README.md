@@ -2,7 +2,7 @@
 
 An [ElizaOS](https://elizaos.ai) plugin for [x402 Bazaar](https://402.com.tr) — a
 **pre-trade token safety verdict** on Base, Arbitrum, Ethereum, Optimism, BNB
-Chain, Polygon, Avalanche, Linea, Unichain, Sonic, Scroll, Berachain, World Chain
+Chain, Polygon, Avalanche, Linea, Unichain, Sonic, Scroll, Berachain, World Chain, Robinhood Chain
 and Solana.
 
 The `TOKEN_VERDICT_CHECK` action triggers when a user mentions a token address
@@ -44,4 +44,7 @@ Then: *"Is 0x4ed4E862860beD51a9570b96d89aF5E1B0Efefed safe to buy?"* (Base) or
 `tokenFromText(text)` and `getTokenVerdict(address, amountUsd, chain)` are
 exported for use outside the action.
 
-Part of [x402 Bazaar](https://402.com.tr) — 270+ pay-per-call APIs for AI agents on Base, Arbitrum, Ethereum, Optimism, BNB Chain, Polygon, Avalanche, Linea, Unichain, Sonic, Scroll, Berachain, World Chain, Solana, Robinhood Chain & NEAR. MIT licensed.
+
+**0.4.1 (24 Dec 2026):** Robinhood Chain ("…on robinhood chain").
+
+Part of [x402 Bazaar](https://402.com.tr) — 284 pay-per-call APIs for AI agents on Base, Arbitrum, Ethereum, Optimism, BNB Chain, Polygon, Avalanche, Linea, Unichain, Sonic, Scroll, Berachain, World Chain, Robinhood Chain, Solana, Robinhood Chain & NEAR. MIT licensed.

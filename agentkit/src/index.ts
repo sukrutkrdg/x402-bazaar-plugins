@@ -45,12 +45,12 @@ async function verifyQuote(wp: EvmWalletProvider, q: BaseSwapQuote, sell: string
  * Coinbase AgentKit action provider for x402 Bazaar.
  *
  * - `token_verdict_check`: a pre-trade SAFE / CAUTION / AVOID verdict for a token on Base,
- *   Arbitrum, Ethereum, Optimism, BNB Chain, Polygon, Avalanche, Linea, Unichain, Sonic, Scroll, Berachain, World Chain or Solana ($0.03 over x402, or a free daily call).
+ *   Arbitrum, Ethereum, Optimism, BNB Chain, Polygon, Avalanche, Linea, Unichain, Sonic, Scroll, Berachain, World Chain, Robinhood Chain or Solana ($0.03 over x402, or a free daily call).
  * - `base_swap`: swap on Base at the best DEX route, executed from the AgentKit
  *   wallet (approval included). An unknown token is sellability-checked first.
  * - `safe_swap`: check, then swap, on Base, Arbitrum, Ethereum or Optimism (the better of 0x and
  *   LCX Liberty DEX) or on BNB Chain, Polygon, Avalanche, Linea,
- *   Unichain, Sonic, Scroll, Berachain or World Chain (0x).
+ *   Unichain, Sonic, Scroll, Berachain, World Chain or Robinhood Chain (0x).
  * - `stock_safe_swap`: buy or sell a Coinbase tokenized stock on Base, checked first (non-US only).
  * - `cross_chain_swap`: a NEAR Intents quote with a deposit address, any chain.
  *
@@ -68,8 +68,8 @@ export class X402BazaarActionProvider extends ActionProvider<WalletProvider> {
   @CreateAction({
     name: "token_verdict_check",
     description:
-      "Pre-trade safety check for a token on Base, Arbitrum, Ethereum, Optimism, BNB Chain, Polygon, Avalanche, Linea, Unichain, Sonic, Scroll, Berachain, World Chain or Solana before buying or approving it. " +
-      "Pass chain='base'|'arbitrum'|'ethereum'|'optimism'|'bsc'|'polygon'|'avalanche'|'linea'|'unichain'|'sonic'|'scroll'|'berachain'|'worldchain'|'solana' (default base; a base58 token implies Solana). " +
+      "Pre-trade safety check for a token on Base, Arbitrum, Ethereum, Optimism, BNB Chain, Polygon, Avalanche, Linea, Unichain, Sonic, Scroll, Berachain, World Chain, Robinhood Chain or Solana before buying or approving it. " +
+      "Pass chain='base'|'arbitrum'|'ethereum'|'optimism'|'bsc'|'polygon'|'avalanche'|'linea'|'unichain'|'sonic'|'scroll'|'berachain'|'worldchain'|'robinhood'|'solana' (default base; a base58 token implies Solana). " +
       "Returns a SAFE / CAUTION / AVOID / UNKNOWN verdict with confidence, the reasons behind it, and a " +
       "recommended max position size — covering honeypot, sell-tax, owner/mint/freeze powers, LP-lock, " +
       "holder concentration and B20 seize/freeze. Powered by x402 Bazaar: $0.03 USDC/call over x402 " +
@@ -157,17 +157,17 @@ export class X402BazaarActionProvider extends ActionProvider<WalletProvider> {
   @CreateAction({
     name: "safe_swap",
     description:
-      "Check, then swap on Base, Arbitrum, Ethereum, Optimism, BNB Chain, Polygon, Avalanche, Linea, Unichain, Sonic, Scroll, Berachain or World Chain in one step — the safest way to buy a token. x402 Bazaar runs the token verdict on what you buy, " +
+      "Check, then swap on Base, Arbitrum, Ethereum, Optimism, BNB Chain, Polygon, Avalanche, Linea, Unichain, Sonic, Scroll, Berachain, World Chain or Robinhood Chain in one step — the safest way to buy a token. x402 Bazaar runs the token verdict on what you buy, " +
       "refuses it if its owner can still block selling, " +
       "applies your rules (minVerdict SAFE|CAUTION|UNKNOWN, maxTradeUsd, maxSlippageBps, allowTokens), and only on GO returns a " +
       "guarded best-route transaction, which this wallet then approves (if needed) and sends. On STOP nothing is sent and the " +
-      "failed rule is returned. Pass chain (base|arbitrum|ethereum|optimism|bsc|polygon|avalanche|linea|unichain|sonic|scroll|berachain|worldchain) to pick the chain (default: the wallet's network). " +
+      "failed rule is returned. Pass chain (base|arbitrum|ethereum|optimism|bsc|polygon|avalanche|linea|unichain|sonic|scroll|berachain|worldchain|robinhood) to pick the chain (default: the wallet's network). " +
       "Prefer this over base_swap for any token you do not know. $0.04 USDC per call over x402 (settles on Base).",
     schema: SafeSwapSchema,
   })
   async safeSwap(walletProvider: WalletProvider, args: SafeSwapArgs): Promise<string> {
     if (!(walletProvider instanceof EvmWalletProvider)) {
-      return JSON.stringify({ error: "unsupported_wallet", message: "safe_swap needs an EVM wallet on Base, Arbitrum, Ethereum, Optimism, BNB Chain, Polygon, Avalanche, Linea, Unichain, Sonic, Scroll, Berachain or World Chain." });
+      return JSON.stringify({ error: "unsupported_wallet", message: "safe_swap needs an EVM wallet on Base, Arbitrum, Ethereum, Optimism, BNB Chain, Polygon, Avalanche, Linea, Unichain, Sonic, Scroll, Berachain, World Chain or Robinhood Chain." });
     }
     const wp = walletProvider;
     const net = wp.getNetwork();

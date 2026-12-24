@@ -34,7 +34,7 @@ agent = create_tool_calling_agent(llm, [token_verdict, ...], prompt)
 
 `safe_swap` is the one to reach for: verdict on the token bought, your rules
 (`min_verdict`, `max_trade_usd`, `max_slippage_bps`, `allow_tokens`), then a guarded
-best-route transaction on Base, Arbitrum, Ethereum, Optimism, BNB Chain, Polygon, Avalanche, Linea, Unichain, Sonic (`chain="arbitrum"`, `"ethereum"`, `"optimism"`, `"bsc"`, `"polygon"`, `"avalanche"`, `"linea"`, `"unichain"`, `"sonic"`, `"scroll"`, `"berachain"`, `"worldchain"`) or Solana — GO, or STOP with the reason ($0.04).
+best-route transaction on Base, Arbitrum, Ethereum, Optimism, BNB Chain, Polygon, Avalanche, Linea, Unichain, Sonic, Scroll, Berachain, World Chain, Robinhood Chain (`chain="arbitrum"`, `"ethereum"`, `"optimism"`, `"bsc"`, `"polygon"`, `"avalanche"`, `"linea"`, `"unichain"`, `"sonic"`, `"scroll"`, `"berachain"`, `"worldchain"`, `"robinhood"`) or Solana — GO, or STOP with the reason ($0.04).
 
 `stock_safe_swap` buys or sells a **Coinbase tokenized stock** (NVDA, AAPL, GOOGL…) on Base,
 checked first, and returns a transaction checked to go only to the LiFi Diamond and pay only
@@ -78,4 +78,7 @@ free daily call.
 }
 ```
 
-Part of [x402 Bazaar](https://402.com.tr) — 270+ pay-per-call APIs for AI agents on Base, Arbitrum, Ethereum, Optimism, BNB Chain, Polygon, Avalanche, Linea, Unichain, Sonic, Scroll, Berachain, World Chain, Solana, Robinhood Chain & NEAR. MIT licensed.
+
+**0.7.1 (24 Dec 2026):** Robinhood Chain (`chain="robinhood"`). **0.7.0:** Builder Code on every x402 payment (`pip install langchain-x402bazaar[pay]` pulls `x402[extensions]`), `limit_price` / `max_premium_bps` on `stock_safe_swap`.
+
+Part of [x402 Bazaar](https://402.com.tr) — 284 pay-per-call APIs for AI agents on Base, Arbitrum, Ethereum, Optimism, BNB Chain, Polygon, Avalanche, Linea, Unichain, Sonic, Scroll, Berachain, World Chain, Robinhood Chain, Solana, Robinhood Chain & NEAR. MIT licensed.

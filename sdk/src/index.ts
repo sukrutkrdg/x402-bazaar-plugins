@@ -3,11 +3,11 @@
  *
  * Drop into any Node app (Telegram bot, dApp backend, launchpad) and call before
  * every buy: SAFE / CAUTION / AVOID / UNKNOWN for any token on Base, Arbitrum,
- * Ethereum, Optimism, BNB Chain, Polygon, Avalanche, Linea, Unichain, Sonic, Scroll, Berachain, World Chain or Solana. Free daily tier by default (no wallet, no signup); pass a creditToken
+ * Ethereum, Optimism, BNB Chain, Polygon, Avalanche, Linea, Unichain, Sonic, Scroll, Berachain, World Chain, Robinhood Chain or Solana. Free daily tier by default (no wallet, no signup); pass a creditToken
  * for unlimited paid calls. Zero dependencies, built-in cache. Not financial advice.
  */
 
-export type Chain = "base" | "solana" | "arbitrum" | "ethereum" | "optimism" | "bsc" | "polygon" | "avalanche" | "linea" | "unichain" | "sonic" | "scroll" | "berachain" | "worldchain";
+export type Chain = "base" | "solana" | "arbitrum" | "ethereum" | "optimism" | "bsc" | "polygon" | "avalanche" | "linea" | "unichain" | "sonic" | "scroll" | "berachain" | "worldchain" | "robinhood";
 export type VerdictLevel = "SAFE" | "CAUTION" | "AVOID" | "UNKNOWN";
 
 export interface TokenVerdict {
@@ -50,6 +50,7 @@ const ENDPOINT: Record<Chain, string> = {
   scroll: "scroll-token-verdict",
   berachain: "bera-token-verdict",
   worldchain: "world-token-verdict",
+  robinhood: "rh-token-verdict",
 };
 const PARAM = (c: Chain) => (c === "solana" ? "mint" : "address");
 const BASE58 = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
