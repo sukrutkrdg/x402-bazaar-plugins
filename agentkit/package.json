@@ -1,7 +1,7 @@
 {
   "name": "x402-bazaar-agentkit",
-  "version": "0.7.1",
-  "description": "Coinbase AgentKit action provider for x402 Bazaar — pre-trade token-verdict (SAFE/CAUTION/AVOID) for Base, Arbitrum, Ethereum, Optimism, BNB Chain, Polygon, Avalanche, Linea, Unichain, Sonic, Scroll, Berachain, World Chain and Solana tokens, plus guarded check-then-swap on those thirteen EVM chains, best-route swaps on Base and cross-chain swaps, paid per call over x402.",
+  "version": "0.8.0",
+  "description": "Coinbase AgentKit action provider for x402 Bazaar — pre-trade token-verdict (SAFE/CAUTION/AVOID) for Base, Arbitrum, Ethereum, Optimism, BNB Chain, Polygon, Avalanche, Linea, Unichain, Sonic, Scroll, Berachain, World Chain and Solana tokens, plus guarded check-then-swap on those EVM chains and on Solana (Jupiter, re-checked and simulated in the wallet before signing), best-route swaps on Base and cross-chain swaps, paid per call over x402.",
   "license": "MIT",
   "type": "module",
   "main": "./dist/index.js",
@@ -19,7 +19,8 @@
   "scripts": {
     "build": "tsc",
     "smoke": "node test/smoke.mjs",
-    "prepublishOnly": "npm run build"
+    "prepublishOnly": "npm run build",
+    "test": "npm run build && node --test test/solana-guard.test.mjs"
   },
   "keywords": [
     "x402",
@@ -36,7 +37,9 @@
     "swap",
     "dex-aggregator",
     "cross-chain",
-    "trading"
+    "trading",
+    "solana",
+    "jupiter"
   ],
   "homepage": "https://402.com.tr",
   "repository": {
@@ -52,7 +55,9 @@
     "@x402/extensions": "^2.0.0",
     "@x402/fetch": "^2.0.0",
     "viem": "^2.0.0",
-    "zod": "^3.22.0"
+    "zod": "^3.22.0",
+    "@solana/web3.js": "^1.95.0",
+    "@x402/svm": "^2.0.0"
   },
   "peerDependenciesMeta": {
     "@x402/fetch": {
@@ -68,6 +73,9 @@
       "optional": true
     },
     "@x402/extensions": {
+      "optional": true
+    },
+    "@x402/svm": {
       "optional": true
     }
   },
