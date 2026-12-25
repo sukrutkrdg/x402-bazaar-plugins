@@ -1,7 +1,7 @@
 {
   "name": "plugin-x402-bazaar",
-  "version": "0.4.1",
-  "description": "ElizaOS plugin for x402 Bazaar — pre-trade token-verdict (SAFE/CAUTION/AVOID) on Base, 12 more EVM chains and Solana.",
+  "version": "0.5.0",
+  "description": "ElizaOS plugin for x402 Bazaar — pre-trade token-verdict (SAFE/CAUTION/AVOID) and a GO/STOP safe-swap check on Base, 13 more EVM chains and Solana.",
   "license": "MIT",
   "type": "module",
   "main": "./dist/index.js",
@@ -19,7 +19,7 @@
   "scripts": {
     "build": "tsc",
     "prepublishOnly": "npm run build",
-    "test": "npm run build && node --test test/detect.test.mjs"
+    "test": "npm run build && node --test test/detect.test.mjs test/swap.test.mjs"
   },
   "keywords": [
     "elizaos",
@@ -36,7 +36,10 @@
     "solana",
     "bsc",
     "polygon",
-    "multichain"
+    "multichain",
+    "swap",
+    "safe-swap",
+    "jupiter"
   ],
   "homepage": "https://402.com.tr",
   "repository": {

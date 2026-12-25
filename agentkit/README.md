@@ -17,6 +17,8 @@ wallet needed to start.
 npm i x402-bazaar-agentkit
 # optional, only if you want to pay per call instead of the free tier:
 npm i @x402/fetch @x402/core @x402/evm viem
+# and for sol_safe_swap from a Solana wallet (pays in USDC on Solana):
+npm i @x402/svm
 ```
 
 ## Use
@@ -51,6 +53,15 @@ buys or approves any Base token.
   Works on Base, Arbitrum, Ethereum, Optimism, BNB Chain, Polygon, Avalanche, Linea, Unichain, Sonic, Scroll, Berachain, World Chain and Robinhood Chain (`chain: "ethereum"` etc., or the wallet's network).
   The returned transaction is checked again in the plugin (target contract, chain id, payout to this wallet, amount sold)
   before the wallet signs; on chains without LCX (BNB Chain, Polygon, Avalanche, Linea, Unichain, Sonic, Scroll, Berachain, World Chain, Robinhood Chain) only 0x's AllowanceHolder is accepted.
+- `sol_safe_swap` — the same **check, then swap** on **Solana** from an AgentKit Solana wallet
+  (`SolanaKeypairWalletProvider` and other `SvmWalletProvider`s on `solana-mainnet`): Solana token
+  verdict on the mint bought, your rules, then a Jupiter transaction. Before signing, the plugin
+  decodes it and checks it again: you pay the fee and are the only signer, only Jupiter and
+  system programs run, no transfer, approval or authority change outside the route, it sells
+  exactly the amount asked, the output lands in your own token account, slippage and our
+  fee (30 bps on a USDC leg, paid to x402 Bazaar's account only) within limits, and it
+  simulates cleanly. Any failed check signs nothing. Tokens: SOL, USDC, USDT or a mint. $0.04,
+  paid in USDC on Solana.
 - `stock_safe_swap` — buy or sell a **Coinbase tokenized stock** (NVDA, AAPL, GOOGL…) on
   Base, checked first: stock checks, price vs Chainlink, a LiFi transaction checked to go
   only to the LiFi Diamond and pay only this wallet. **Non-US persons only**: requires
@@ -80,6 +91,6 @@ quote, no separate key; install `@x402/fetch @x402/core @x402/evm`):
 - **Base mainnet** (`eip155:8453`), settled in USDC.
 
 
-**0.7.1 (24 Dec 2026):** Robinhood Chain (`chain: "robinhood"`, id 4663) for `token_verdict_check` and `safe_swap`; the verdict flags fake USDG. **0.7.0:** Builder Code `bc_pa0gqlv1` on every x402 payment (install `@x402/extensions`), `limitPrice` / `maxPremiumBps` on `stock_safe_swap`.
+**0.8.0 (25 Dec 2026):** `sol_safe_swap`: guarded Jupiter swaps from a Solana wallet, re-checked and simulated in the wallet before signing; the provider now also loads on `solana-mainnet`. **0.7.1 (24 Dec 2026):** Robinhood Chain (`chain: "robinhood"`, id 4663) for `token_verdict_check` and `safe_swap`; the verdict flags fake USDG. **0.7.0:** Builder Code `bc_pa0gqlv1` on every x402 payment (install `@x402/extensions`), `limitPrice` / `maxPremiumBps` on `stock_safe_swap`.
 
 Part of [x402 Bazaar](https://402.com.tr) — 284 pay-per-call APIs for AI agents on Base, Arbitrum, Ethereum, Optimism, BNB Chain, Polygon, Avalanche, Linea, Unichain, Sonic, Scroll, Berachain, World Chain, Robinhood Chain, Solana, Robinhood Chain & NEAR. MIT licensed.

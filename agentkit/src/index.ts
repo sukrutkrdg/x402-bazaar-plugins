@@ -1,4 +1,14 @@
-import { ActionProvider, CreateAction, EvmWalletProvider, type Network, type WalletProvider } from "@coinbase/agentkit";
+import { ActionProvider, CreateAction, EvmWalletProvider, SvmWalletProvider, type Network, type WalletProvider } from "@coinbase/agentkit";
+import { VersionedTransaction } from "@solana/web3.js";
+import {
+  SolSafeSwapSchema,
+  guardSolanaSwap,
+  paidFetchForSvmSigner,
+  requestSolSafeSwap,
+  resolveSolToken,
+  sellDecimals,
+  type SolSafeSwapArgs,
+} from "./solana.js";
 import {
   BaseSwapSchema,
   CrossChainSwapSchema,
@@ -25,9 +35,11 @@ import {
   type TokenVerdictArgs,
   type X402BazaarOptions,
   type X402Signer,
+  toBaseUnits,
 } from "./core.js";
 
 export * from "./core.js";
+export * from "./solana.js";
 
 const NATIVE_SELL = "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
 const DECIMALS_ABI = [{ type: "function", name: "decimals", stateMutability: "view", inputs: [], outputs: [{ type: "uint8" }] }] as const;
@@ -308,7 +320,79 @@ export class X402BazaarActionProvider extends ActionProvider<WalletProvider> {
     return requestCrossChainSwap(args, pay);
   }
 
+  @CreateAction({
+    name: "sol_safe_swap",
+    description:
+      "Check, then swap on Solana in one step, the safest way to buy an SPL token. x402 Bazaar runs the Solana token verdict on what you buy " +
+      "(mint/freeze authority, Token-2022 seize or transfer-hook traps, Jupiter sellability, LP lock), applies your rules " +
+      "(minVerdict SAFE|CAUTION|UNKNOWN, maxTradeUsd, maxSlippageBps, allowTokens) and only on GO returns a Jupiter transaction. " +
+      "This wallet then re-checks that transaction itself (you pay the fee, only Jupiter and system programs, no transfers or approvals " +
+      "outside the route, it sells exactly the amount asked and pays out into your own account), simulates it, and only then signs and sends. " +
+      "On STOP, or if any check fails, nothing is signed. Tokens: SOL, USDC, USDT or a mint. $0.04 USDC per call over x402, paid in USDC on Solana.",
+    schema: SolSafeSwapSchema,
+  })
+  async solSafeSwap(walletProvider: WalletProvider, args: SolSafeSwapArgs): Promise<string> {
+    if (!(walletProvider instanceof SvmWalletProvider)) {
+      return JSON.stringify({ error: "unsupported_wallet", message: "sol_safe_swap needs a Solana wallet; on an EVM chain use safe_swap." });
+    }
+    const wp = walletProvider;
+    if (wp.getNetwork().networkId !== "solana-mainnet") {
+      return JSON.stringify({ error: "wrong_network", message: `sol_safe_swap runs on Solana mainnet; this wallet is on ${wp.getNetwork().networkId}.` });
+    }
+    const taker = wp.getAddress();
+    let sell, buy, inAmount: bigint;
+    try {
+      sell = resolveSolToken(args.sell);
+      buy = resolveSolToken(args.buy);
+      const units = toBaseUnits(args.amount, await sellDecimals(wp.getConnection(), sell));
+      if (units === null || units <= 0n) throw new Error(`${args.amount} is not a valid amount of ${args.sell}`);
+      inAmount = units;
+    } catch (e) {
+      return JSON.stringify({ error: "bad_input", message: (e as Error).message });
+    }
+    const pay = await paidFetchForSvmSigner(await wp.getKeyPairSigner(), this.opts.maxPriceUsd, wp.getConnection().rpcEndpoint);
+    const a = await requestSolSafeSwap(args, taker, pay);
+    if ("error" in a) return JSON.stringify(a);
+    if (a.decision !== "GO" || !a.transaction?.data) return JSON.stringify({ decision: a.decision, reason: a.reason, verdict: a.verdict, checks: a.checks });
+
+    let checks;
+    try {
+      checks = guardSolanaSwap(a.transaction.data, {
+        taker,
+        sellMint: sell.mint,
+        buyMint: buy.mint,
+        inAmount,
+        maxSlippageBps: Math.min(args.slippageBps ?? 100, args.maxSlippageBps ?? 1000),
+      });
+    } catch (e) {
+      return JSON.stringify({ error: "unsafe_transaction", message: `could not decode the transaction: ${(e as Error).message}` });
+    }
+    const failed = checks.filter((c) => !c.ok);
+    if (failed.length) return JSON.stringify({ error: "unsafe_transaction", message: "refused before signing", failed });
+
+    const tx = VersionedTransaction.deserialize(Buffer.from(a.transaction.data, "base64"));
+    const sim = await wp.getConnection().simulateTransaction(tx, { sigVerify: false, replaceRecentBlockhash: true });
+    if (sim.value.err) {
+      return JSON.stringify({ error: "simulation_failed", message: "the swap would fail on-chain; nothing was signed", detail: JSON.stringify(sim.value.err).slice(0, 200) });
+    }
+    const signature = await wp.signAndSendTransaction(tx);
+    const result = await wp.waitForSignatureResult(signature);
+    const ok = !result.value.err;
+    return JSON.stringify({
+      decision: "GO",
+      status: ok ? "swapped" : "failed",
+      verdict: a.verdict,
+      sold: `${a.quote?.sellAmount ?? args.amount} ${args.sell}`,
+      expected: a.quote?.buyAmount ? `${a.quote.buyAmount} ${args.buy}` : null,
+      minimum: a.quote?.minBuyAmount ?? null,
+      signature,
+      explorer: `https://solscan.io/tx/${signature}`,
+      ...(ok ? {} : { message: "The swap failed on-chain (price moved beyond slippage?). Only the network fee was spent; try again." }),
+    });
+  }
+
   supportsNetwork(network: Network): boolean {
+    if (network.protocolFamily === "svm") return network.networkId === "solana-mainnet";
     return (
       network.protocolFamily === "evm" &&
       (network.networkId === "base-mainnet" || network.networkId === "arbitrum-mainnet" || chainFromId(network.chainId) !== undefined)
