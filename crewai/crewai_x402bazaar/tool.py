@@ -118,6 +118,10 @@ def _add_builder_code(client) -> None:
         pass
 
 
+def _credit_token() -> str:
+    return (os.getenv("X402_CREDIT_TOKEN") or "").strip()
+
+
 def _paid_session():
     """x402-paying requests session if a funded wallet is configured, else None.
 
@@ -169,9 +173,12 @@ class TokenVerdictTool(BaseTool):
         if amount_usd is not None:
             params["amountUsd"] = amount_usd
 
-        session = _paid_session()
+        tok = _credit_token()
+        session = None if tok else _paid_session()
         try:
-            if session is not None:
+            if tok:
+                r = requests.get(url, params=params, headers={"x-credit-token": tok}, allow_redirects=False, timeout=40)
+            elif session is not None:
                 with session as s:
                     r = s.get(url, params=params, timeout=40)
             else:
@@ -198,8 +205,8 @@ class TokenVerdictTool(BaseTool):
 # ---------------------------------------------------------------- swaps
 
 _SWAP_NEEDS_PAYMENT = (
-    "Swaps cost $0.01–$0.04 USDC per call over x402 (settles on Base). Set "
-    "X402_EVM_PRIVATE_KEY (a wallet with USDC on Base) and install the `pay` extra."
+    "Swaps cost $0.01–$0.04 USDC per call. Set X402_CREDIT_TOKEN (prepaid credit token from "
+    "Ethereum/Base/Solana/NEAR or Fleet child token) OR X402_EVM_PRIVATE_KEY (a wallet with USDC on Base + `pay` extra)."
 )
 
 
@@ -221,12 +228,22 @@ class CrossChainSwapInput(BaseModel):
 
 
 def _paid_get(endpoint: str, params: dict) -> dict:
-    session = _paid_session()
-    if session is None:
+    tok = _credit_token()
+    session = None if tok else _paid_session()
+    if not tok and session is None:
         return {"error": "payment_required", "message": _SWAP_NEEDS_PAYMENT}
     try:
-        with session as s:
-            r = s.get(f"{BASE_URL}/{endpoint}", params=params, timeout=60)
+        if tok:
+            r = requests.get(
+                f"{BASE_URL}/{endpoint}",
+                params=params,
+                headers={"x-credit-token": tok},
+                allow_redirects=False,
+                timeout=60,
+            )
+        else:
+            with session as s:  # type: ignore[union-attr]
+                r = s.get(f"{BASE_URL}/{endpoint}", params=params, timeout=60)
     except Exception as e:
         return {"error": "request_failed", "message": str(e)}
     try:
@@ -305,13 +322,15 @@ class SafeSwapInput(BaseModel):
     min_verdict: Optional[str] = Field(None, description="Weakest verdict accepted: SAFE, CAUTION (default) or UNKNOWN.")
     max_trade_usd: Optional[float] = Field(None, gt=0, description="Largest trade in USD (known when selling a stablecoin).")
     max_slippage_bps: Optional[int] = Field(None, ge=1, le=1000, description="Largest slippage accepted, in bps.")
+    max_gas_pct: Optional[float] = Field(None, ge=0.1, le=100, description="Refuse when estimated network gas exceeds this % of trade USD value (useful on Ethereum L1, e.g. 15).")
     allow_tokens: Optional[List[str]] = Field(None, description="Only trade these tokens (symbols or addresses).")
     slippage_bps: Optional[int] = Field(None, ge=1, le=1000)
 
 
 def safe_swap_call(sell: str, buy: str, amount: str, taker: str, chain: Optional[str] = None, min_verdict: Optional[str] = None,
                    max_trade_usd: Optional[float] = None, max_slippage_bps: Optional[int] = None,
-                   allow_tokens: Optional[List[str]] = None, slippage_bps: Optional[int] = None) -> dict:
+                   allow_tokens: Optional[List[str]] = None, slippage_bps: Optional[int] = None,
+                   max_gas_pct: Optional[float] = None) -> dict:
     c = chain or ("base" if taker.startswith("0x") else "solana")
     endpoint = SAFE_SWAP_ENDPOINTS.get(c)
     if endpoint is None:
@@ -324,6 +343,8 @@ def safe_swap_call(sell: str, buy: str, amount: str, taker: str, chain: Optional
         params["maxTradeUsd"] = max_trade_usd
     if max_slippage_bps:
         params["maxSlippageBps"] = max_slippage_bps
+    if max_gas_pct is not None:
+        params["maxGasPct"] = max_gas_pct
     if allow_tokens:
         params["allowTokens"] = ",".join(allow_tokens)
     if slippage_bps:
@@ -334,10 +355,17 @@ def safe_swap_call(sell: str, buy: str, amount: str, taker: str, chain: Optional
         if problem:
             return {"error": "unsafe_quote", "message": f"refusing: {problem}"}
     if r.get("decision") == "GO":
-        r["next"] = (
-            "Sign and send `transaction` from the taker now (EVM chains: send approval first if quote.needsApproval, then call again; "
-            "Solana: sign the base64 versioned transaction and send before lastValidBlockHeight)."
-        )
+        appr = (r.get("quote") or {}).get("needsApproval") or {}
+        if appr.get("resetToZeroFirst"):
+            r["next"] = (
+                "Send quote.needsApproval.resetTransaction (approve(spender, 0)) first, wait for confirmation, "
+                "then send approve(spender, sell.amountBaseUnits), then call safe_swap again for a fresh transaction."
+            )
+        else:
+            r["next"] = (
+                "Sign and send `transaction` from the taker now (EVM chains: send approval first if quote.needsApproval, then call again; "
+                "Solana: sign the base64 versioned transaction and send before lastValidBlockHeight)."
+            )
     return r
 
 
@@ -393,16 +421,17 @@ class SafeSwapTool(BaseTool):
     description: str = (
         "Check, then swap, in one call — the safest way to buy a token on Base, "
         "Arbitrum, Ethereum, Optimism, BNB Chain, Polygon, Avalanche, Linea, Unichain, Sonic, Scroll, Berachain, World Chain, Robinhood Chain or Solana. Runs the token verdict on what you buy, applies your rules "
-        "(min_verdict, max_trade_usd, max_slippage_bps, allow_tokens), and only on "
+        "(min_verdict, max_trade_usd, max_slippage_bps, max_gas_pct, allow_tokens), and only on "
         "GO returns a guarded best-route transaction to sign. STOP names the failed "
-        "rule and carries no transaction. $0.04 USDC per call over x402."
+        "rule and carries no transaction. $0.04 USDC per call over x402 or X402_CREDIT_TOKEN."
     )
     args_schema: Type[BaseModel] = SafeSwapInput
 
     def _run(self, sell: str, buy: str, amount: str, taker: str, chain: Optional[str] = None, min_verdict: Optional[str] = None,
              max_trade_usd: Optional[float] = None, max_slippage_bps: Optional[int] = None,
-             allow_tokens: Optional[List[str]] = None, slippage_bps: Optional[int] = None) -> dict:
-        return safe_swap_call(sell, buy, amount, taker, chain, min_verdict, max_trade_usd, max_slippage_bps, allow_tokens, slippage_bps)
+             allow_tokens: Optional[List[str]] = None, slippage_bps: Optional[int] = None,
+             max_gas_pct: Optional[float] = None) -> dict:
+        return safe_swap_call(sell, buy, amount, taker, chain, min_verdict, max_trade_usd, max_slippage_bps, allow_tokens, slippage_bps, max_gas_pct)
 
 
 # ---------------------------------------------------------------- tokenized stocks (non-US only)

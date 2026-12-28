@@ -85,6 +85,24 @@ export interface X402BazaarOptions {
   maxPriceUsd?: number;
   /** viem EVM private key (0x…), used only when enablePayment is true. */
   evmPrivateKey?: `0x${string}`;
+  /** Prepaid x-credit-token (Ethereum/Base/Solana/NEAR credits or Fleet child token); pays with zero gas/signatures. Defaults to X402_CREDIT_TOKEN env var. */
+  creditToken?: string;
+}
+
+/** A fetch that pays with a prepaid x-credit-token (origin-locked to https://402.com.tr, redirects refused). */
+export function creditFetch(creditToken?: string): typeof fetch | null {
+  const envTok = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.X402_CREDIT_TOKEN;
+  const tok = (creditToken ?? envTok)?.trim();
+  if (!tok) return null;
+  return ((input: RequestInfo | URL, init?: RequestInit) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    if (new URL(url).origin !== "https://402.com.tr") {
+      throw new Error(`refusing to send x-credit-token outside https://402.com.tr (got ${url})`);
+    }
+    const headers = new Headers(init?.headers);
+    headers.set("x-credit-token", tok);
+    return fetch(input, { ...init, headers, redirect: "error" });
+  }) as typeof fetch;
 }
 
 // Loaded via a runtime string so TypeScript keeps these modules OPTIONAL: the
@@ -162,6 +180,8 @@ async function addBuilderCode(client: { registerExtension?: (e: unknown) => unkn
 }
 
 async function buildPaidFetch(opts: X402BazaarOptions): Promise<typeof fetch | null> {
+  const credit = creditFetch(opts.creditToken);
+  if (credit) return credit;
   if (!opts.enablePayment || !opts.evmPrivateKey) return null;
   try {
     const [fetchMod, coreMod, evmMod, viemMod] = await Promise.all([
@@ -259,7 +279,14 @@ export interface BaseSwapQuote {
   sell: { symbol: string; address: string; amount: string; amountBaseUnits: string };
   buy: { symbol: string; amount: string | null; minAmount: string | null };
   fees?: Record<string, unknown>;
-  needsApproval: { token: string; spender: string } | null;
+  needsApproval: {
+    token: string;
+    spender: string;
+    resetToZeroFirst?: boolean;
+    currentAllowance?: string;
+    resetTransaction?: { to: string; data: string; value: string };
+    approveTransaction?: { to: string; data: string; value: string };
+  } | null;
   insufficientBalance?: boolean;
   tokenSafety?: unknown;
   transaction: { chainId: number; to: string; data: string; value: string; gas: string | null };
@@ -403,6 +430,7 @@ export const SafeSwapSchema = BaseSwapSchema.omit({ force: true }).extend({
   minVerdict: z.enum(["SAFE", "CAUTION", "UNKNOWN"]).optional().describe("Weakest verdict you accept on the token bought (default CAUTION: AVOID and UNKNOWN are refused)"),
   maxTradeUsd: z.number().positive().optional().describe("Largest trade in USD (known when selling a stablecoin)"),
   maxSlippageBps: z.number().int().min(1).max(1000).optional().describe("Largest slippage you accept, in bps"),
+  maxGasPct: z.number().min(0.1).max(100).optional().describe("Refuse when estimated network gas exceeds this % of trade USD value (useful on Ethereum L1, e.g. 15)"),
   allowTokens: z.array(z.string()).optional().describe("Only trade these tokens (symbols or 0x addresses)"),
 });
 export type SafeSwapArgs = z.infer<typeof SafeSwapSchema>;
@@ -413,6 +441,10 @@ export interface SafeSwapAnswer {
   verdict?: unknown;
   checks?: unknown;
   quote?: BaseSwapQuote;
+  bundleSimulation?: unknown;
+  erc5792Batch?: unknown;
+  mevProtection?: unknown;
+  proof?: unknown;
   transaction: BaseSwapQuote["transaction"] | null;
 }
 
@@ -424,6 +456,7 @@ export async function requestSafeSwap(args: SafeSwapArgs, taker: string, paidFet
   if (p.minVerdict) qs.set("minVerdict", p.minVerdict);
   if (p.maxTradeUsd) qs.set("maxTradeUsd", String(p.maxTradeUsd));
   if (p.maxSlippageBps) qs.set("maxSlippageBps", String(p.maxSlippageBps));
+  if (p.maxGasPct !== undefined) qs.set("maxGasPct", String(p.maxGasPct));
   if (p.allowTokens?.length) qs.set("allowTokens", p.allowTokens.join(","));
   if (!paidFetch) return { error: "payment_required", message: "safe-swap costs $0.04 USDC per call over x402 (settles on Base)." };
   const res = await paidFetch(`${BASE_URL}/${EVM_SWAP_CHAINS[p.chain ?? "base"].safeSwap}?${qs}`, { method: "GET" });

@@ -19,6 +19,7 @@ export interface TokenVerdict {
   reasons: string[];
   recommendedMaxSizeUsd: number | null;
   cardUrl?: string;
+  proof?: { alg: string; keyId: string; signature: string; canonical: string };
   [k: string]: unknown;
 }
 
@@ -63,7 +64,9 @@ export async function tokenVerdict(token: string, opts: VerdictOptions = {}): Pr
   const chain: Chain = opts.chain ?? (!t.startsWith("0x") && BASE58.test(t) ? "solana" : "base");
   const host = opts.baseUrl ?? "https://402.com.tr";
   const cacheMs = opts.cacheMs ?? 60_000;
-  const key = `${chain}:${t}:${opts.creditToken ? "paid" : "free"}`;
+  const envTok = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.X402_CREDIT_TOKEN;
+  const tok = (opts.creditToken ?? envTok)?.trim();
+  const key = `${chain}:${t}:${tok ? "paid" : "free"}`;
 
   if (cacheMs > 0) {
     const hit = cache.get(key);
@@ -71,8 +74,8 @@ export async function tokenVerdict(token: string, opts: VerdictOptions = {}): Pr
   }
 
   const f = opts.fetchImpl ?? fetch;
-  const url = `${host}/api/x402/${ENDPOINT[chain]}?${PARAM(chain)}=${encodeURIComponent(t)}${opts.creditToken ? "" : "&free=1"}`;
-  const res = await f(url, { headers: opts.creditToken ? { "x-credit-token": opts.creditToken } : {} });
+  const url = `${host}/api/x402/${ENDPOINT[chain]}?${PARAM(chain)}=${encodeURIComponent(t)}${tok ? "" : "&free=1"}`;
+  const res = await f(url, tok ? { headers: { "x-credit-token": tok }, redirect: "error" } : {});
   if (!res.ok) throw new Error(`x402 Bazaar token-verdict failed (${res.status})`);
   const json = (await res.json()) as { data?: TokenVerdict } & TokenVerdict;
   const v = { ...(json.data ?? json), token: t, chain } as TokenVerdict;

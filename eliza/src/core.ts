@@ -105,15 +105,21 @@ export interface TokenVerdict {
  * @param amountUsd - Optional intended trade size in USD.
  * @returns The parsed verdict.
  */
-export async function getTokenVerdict(address: string, amountUsd?: number, chain?: Chain): Promise<TokenVerdict> {
+export async function getTokenVerdict(address: string, amountUsd?: number, chain?: Chain, creditToken?: string): Promise<TokenVerdict> {
   // Default base; a base58 (non-0x) token implies Solana.
   const c: Chain = chain ?? (address.startsWith("0x") ? "base" : "solana");
   const { endpoint, param } = CHAIN_ENDPOINTS[c];
-  const qs = new URLSearchParams({ [param]: address, free: "1" });
+  const envTok = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.X402_CREDIT_TOKEN;
+  const tok = (creditToken ?? envTok)?.trim();
+  const qs = new URLSearchParams({ [param]: address });
+  if (!tok) qs.set("free", "1");
   if (amountUsd != null) qs.set("amountUsd", String(amountUsd));
-  const res = await fetch(`${BASE_URL}/${endpoint}?${qs.toString()}`, { method: "GET" });
+  const res = await fetch(`${BASE_URL}/${endpoint}?${qs.toString()}`, {
+    method: "GET",
+    ...(tok ? { headers: { "x-credit-token": tok }, redirect: "error" as const } : {}),
+  });
   if (res.status === 402) {
-    throw new Error("the free daily call for this check is used up (1 per day per IP). For unmetered calls pay $0.03 over x402 with x402-bazaar-agentkit or the x402 Bazaar MCP server");
+    throw new Error("the free daily call for this check is used up (1 per day per IP). Set X402_CREDIT_TOKEN or pay $0.03 over x402 with x402-bazaar-agentkit / x402-bazaar-mcp");
   }
   if (!res.ok) throw new Error(`x402 Bazaar request failed (${res.status})`);
   const json = (await res.json()) as { data?: TokenVerdict } & TokenVerdict;

@@ -25,6 +25,7 @@ import {
   assertSellMatches,
   type BaseSwapQuote,
   chainFromId,
+  creditFetch,
   EVM_SWAP_CHAINS,
   getTokenVerdict,
   paidFetchForSigner,
@@ -113,7 +114,7 @@ export class X402BazaarActionProvider extends ActionProvider<WalletProvider> {
     }
     const taker = wp.getAddress() as `0x${string}`;
     const signer: X402Signer = { address: taker, signTypedData: (m) => wp.signTypedData(m) };
-    const pay = await paidFetchForSigner(signer, this.opts.maxPriceUsd);
+    const pay = creditFetch(this.opts.creditToken) ?? await paidFetchForSigner(signer, this.opts.maxPriceUsd);
 
     let q = await requestBaseSwap(args, taker, pay);
     if ("error" in q) return JSON.stringify(q);
@@ -190,7 +191,7 @@ export class X402BazaarActionProvider extends ActionProvider<WalletProvider> {
     }
     args = { ...args, chain };
     const taker = wp.getAddress() as `0x${string}`;
-    const pay = await paidFetchForSigner({ address: taker, signTypedData: (m) => wp.signTypedData(m) }, this.opts.maxPriceUsd);
+    const pay = creditFetch(this.opts.creditToken) ?? await paidFetchForSigner({ address: taker, signTypedData: (m) => wp.signTypedData(m) }, this.opts.maxPriceUsd);
     let a = await requestSafeSwap(args, taker, pay);
     if ("error" in a) return JSON.stringify(a);
     if (a.decision !== "GO" || !a.quote) return JSON.stringify({ decision: a.decision, reason: a.reason, verdict: a.verdict, checks: a.checks });
@@ -199,21 +200,29 @@ export class X402BazaarActionProvider extends ActionProvider<WalletProvider> {
     } catch (e) {
       return JSON.stringify({ error: "unsafe_quote", message: (e as Error).message });
     }
+    let resetApprovalTx: string | undefined;
     let approvalTx: string | undefined;
     if (a.quote.needsApproval) {
+      if (a.quote.needsApproval.resetToZeroFirst) {
+        resetApprovalTx = await wp.sendTransaction({
+          to: a.quote.needsApproval.token as `0x${string}`,
+          data: approveCalldata(a.quote.needsApproval.spender, 0n),
+        });
+        await wp.waitForTransactionReceipt(resetApprovalTx as `0x${string}`);
+      }
       approvalTx = await wp.sendTransaction({
         to: a.quote.needsApproval.token as `0x${string}`,
         data: approveCalldata(a.quote.needsApproval.spender, BigInt(a.quote.sell.amountBaseUnits)),
       });
       await wp.waitForTransactionReceipt(approvalTx as `0x${string}`);
       a = await requestSafeSwap(args, taker, pay);
-      if ("error" in a) return JSON.stringify({ ...a, approvalTx });
-      if (a.decision !== "GO" || !a.quote) return JSON.stringify({ decision: a.decision, reason: a.reason, approvalTx });
-      if (a.quote.needsApproval) return JSON.stringify({ error: "approval_not_registered", approvalTx });
+      if ("error" in a) return JSON.stringify({ ...a, ...(resetApprovalTx ? { resetApprovalTx } : {}), approvalTx });
+      if (a.decision !== "GO" || !a.quote) return JSON.stringify({ decision: a.decision, reason: a.reason, ...(resetApprovalTx ? { resetApprovalTx } : {}), approvalTx });
+      if (a.quote.needsApproval) return JSON.stringify({ error: "approval_not_registered", ...(resetApprovalTx ? { resetApprovalTx } : {}), approvalTx });
       try {
         await verifyQuote(wp, a.quote, args.sell, args.amount, taker, chainId);
       } catch (e) {
-        return JSON.stringify({ error: "unsafe_quote", approvalTx, message: (e as Error).message });
+        return JSON.stringify({ error: "unsafe_quote", ...(resetApprovalTx ? { resetApprovalTx } : {}), approvalTx, message: (e as Error).message });
       }
     }
     const tx = a.quote.transaction;
@@ -231,7 +240,10 @@ export class X402BazaarActionProvider extends ActionProvider<WalletProvider> {
       verdict: a.verdict,
       sold: `${a.quote.sell.amount} ${a.quote.sell.symbol}`,
       expected: a.quote.buy.amount ? `${a.quote.buy.amount} ${a.quote.buy.symbol}` : null,
+      ...(resetApprovalTx ? { resetApprovalTx } : {}),
       approvalTx,
+      ...(a.bundleSimulation ? { bundleSimulation: a.bundleSimulation } : {}),
+      ...(a.mevProtection ? { mevProtection: a.mevProtection } : {}),
       txHash: hash,
       explorer: `${EVM_SWAP_CHAINS[chain].explorer}/tx/${hash}`,
     });
@@ -257,7 +269,7 @@ export class X402BazaarActionProvider extends ActionProvider<WalletProvider> {
       return JSON.stringify({ error: "wrong_network", message: `stock_safe_swap runs on Base (8453); this wallet is on ${net.networkId ?? net.chainId}.` });
     }
     const taker = wp.getAddress() as `0x${string}`;
-    const pay = await paidFetchForSigner({ address: taker, signTypedData: (m) => wp.signTypedData(m) }, this.opts.maxPriceUsd);
+    const pay = creditFetch(this.opts.creditToken) ?? await paidFetchForSigner({ address: taker, signTypedData: (m) => wp.signTypedData(m) }, this.opts.maxPriceUsd);
     let a = await requestStockSafeSwap(args, taker, pay);
     if ("error" in a) return JSON.stringify(a);
     if (a.decision !== "GO") return JSON.stringify({ decision: a.decision, reason: a.reason, checks: a.checks });
@@ -316,7 +328,7 @@ export class X402BazaarActionProvider extends ActionProvider<WalletProvider> {
       return JSON.stringify({ error: "unsupported_wallet", message: "Paying for cross_chain_swap needs an EVM wallet with USDC on Base." });
     }
     const wp = walletProvider;
-    const pay = await paidFetchForSigner({ address: wp.getAddress() as `0x${string}`, signTypedData: (m) => wp.signTypedData(m) }, this.opts.maxPriceUsd);
+    const pay = creditFetch(this.opts.creditToken) ?? await paidFetchForSigner({ address: wp.getAddress() as `0x${string}`, signTypedData: (m) => wp.signTypedData(m) }, this.opts.maxPriceUsd);
     return requestCrossChainSwap(args, pay);
   }
 
@@ -350,7 +362,7 @@ export class X402BazaarActionProvider extends ActionProvider<WalletProvider> {
     } catch (e) {
       return JSON.stringify({ error: "bad_input", message: (e as Error).message });
     }
-    const pay = await paidFetchForSvmSigner(await wp.getKeyPairSigner(), this.opts.maxPriceUsd, wp.getConnection().rpcEndpoint);
+    const pay = creditFetch(this.opts.creditToken) ?? await paidFetchForSvmSigner(await wp.getKeyPairSigner(), this.opts.maxPriceUsd, wp.getConnection().rpcEndpoint);
     const a = await requestSolSafeSwap(args, taker, pay);
     if ("error" in a) return JSON.stringify(a);
     if (a.decision !== "GO" || !a.transaction?.data) return JSON.stringify({ decision: a.decision, reason: a.reason, verdict: a.verdict, checks: a.checks });

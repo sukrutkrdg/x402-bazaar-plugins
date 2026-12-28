@@ -36,7 +36,7 @@ export const tokenVerdictAction: Action = {
     tokenFromText(message?.content?.text ?? "") !== null,
 
   handler: async (
-    _runtime: IAgentRuntime,
+    runtime: IAgentRuntime,
     message: Memory,
     _state?: State,
     _options?: unknown,
@@ -52,7 +52,9 @@ export const tokenVerdictAction: Action = {
     }
 
     try {
-      const v = await getTokenVerdict(token.address, undefined, token.chain);
+      const creditRaw = runtime?.getSetting?.("X402_CREDIT_TOKEN");
+      const creditToken = typeof creditRaw === "string" && creditRaw.trim() ? creditRaw.trim() : undefined;
+      const v = await getTokenVerdict(token.address, undefined, token.chain, creditToken);
       const reasons = (v.reasons ?? [])
         .slice(0, 3)
         .map(r => `• ${r}`)
@@ -109,7 +111,7 @@ export const safeSwapCheckAction: Action = {
       return reply(`Set ${req.chain === "solana" ? "X402_BAZAAR_SOLANA_WALLET" : "X402_BAZAAR_EVM_WALLET"} to the wallet address that will sign the swap.`, false);
     }
     try {
-      const a = await requestSafeSwap(req, taker);
+      const a = await requestSafeSwap(req, taker, setting("X402_CREDIT_TOKEN") ?? undefined);
       const chainName = CHAIN_NAMES[req.chain];
       const v = a.verdict?.verdict ? ` · verdict ${a.verdict.verdict}` : "";
       if (a.decision !== "GO") {
@@ -123,11 +125,26 @@ export const safeSwapCheckAction: Action = {
       const q = (a.quote ?? {}) as Record<string, unknown>;
       const buyAmt = (q.buy as { amount?: string } | undefined)?.amount ?? (q.buyAmount as string | undefined);
       const out = buyAmt ? ` → about ${buyAmt} ${req.buy}` : "";
-      const approval = q.needsApproval ? "\nFirst approve exactly the amount sold for the swap contract, then ask again." : "";
+      const appr = q.needsApproval as { resetToZeroFirst?: boolean } | undefined;
+      const approval = appr
+        ? appr.resetToZeroFirst
+          ? "\nFirst reset allowance to 0 (approve(spender, 0)), then approve the exact amount sold for the swap contract, then ask again."
+          : "\nFirst approve exactly the amount sold for the swap contract, then ask again."
+        : "";
       return reply(
         `${chainName}: GO${v} — ${req.amount} ${req.sell}${out}. Every check passed; the unsigned transaction is ready for your wallet to sign.${approval}`,
         true,
-        { decision: "GO", chain: req.chain, taker, transaction: a.transaction, quote: a.quote, checks: a.checks },
+        {
+          decision: "GO",
+          chain: req.chain,
+          taker,
+          transaction: a.transaction,
+          quote: a.quote,
+          checks: a.checks,
+          ...(a.erc5792Batch ? { erc5792Batch: a.erc5792Batch } : {}),
+          ...(a.bundleSimulation ? { bundleSimulation: a.bundleSimulation } : {}),
+          ...(a.mevProtection ? { mevProtection: a.mevProtection } : {}),
+        },
       );
     } catch (e) {
       return reply(`Could not check that swap: ${e instanceof Error ? e.message : String(e)}`, false);
