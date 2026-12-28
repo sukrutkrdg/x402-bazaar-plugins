@@ -1,43 +1,118 @@
 name: Publish plugin-x402-bazaar to npm
 
 # Tokenless npm publishing via OIDC "trusted publishing" (no OTP, no token).
-# One-time setup (user): npmjs.com → package plugin-x402-bazaar → Settings →
-#   Trusted Publisher → GitHub Actions: sukrutkrdg / x402-bazaar-plugins /
-#   publish-eliza.yml
-# Then publish by creating a GitHub Release tagged eliza-v* (or run manually).
+# Automatically runs build + tests, bumps the patch version if not already
+# bumped, publishes to npm with provenance, and commits the version back.
 
 on:
+  push:
+    branches: [master]
+    paths:
+      - "eliza/src/**"
+      - "eliza/package.json"
+      - "eliza/README.md"
   release:
     types: [published]
   workflow_dispatch:
+    inputs:
+      bump_patch:
+        description: "Auto-bump patch version if current version is already published"
+        required: false
+        type: boolean
+        default: false
 
 permissions:
-  contents: read
+  contents: write
+  id-token: write
+
+concurrency:
+  group: release-plugins
+  cancel-in-progress: false
 
 jobs:
   publish:
     runs-on: ubuntu-latest
-    if: ${{ github.event_name == 'workflow_dispatch' || startsWith(github.event.release.tag_name, 'eliza-v') }}
+    if: >-
+      (github.event_name == 'push' && !startsWith(github.event.head_commit.message, 'chore(release):')) ||
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'release' && startsWith(github.event.release.tag_name, 'eliza-v'))
     permissions:
+      contents: write
       id-token: write
     defaults:
       run:
         working-directory: eliza
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
           registry-url: "https://registry.npmjs.org"
+
       - name: npm with trusted publishing support
         run: npm install -g npm@latest
-      - name: Install and build
+
+      - name: Install, build, and test
         run: |
           if [ -f package-lock.json ]; then npm ci; else npm install; fi
-          npm run build
-          node --test test/detect.test.mjs
-      - name: Publish (skip if this version is already on npm)
+          npm test
+
+      - name: Auto-bump patch version if needed
+        id: version
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          FORCE_BUMP: ${{ inputs.bump_patch }}
         run: |
           V=$(node -p "require('./package.json').version")
+          if npm view "plugin-x402-bazaar@$V" version >/dev/null 2>&1; then
+            if [ "$EVENT_NAME" = "push" ] || [ "$FORCE_BUMP" = "true" ]; then
+              NEW_V=$(node -e '
+                const fs = require("fs");
+                const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+                const [maj, min, pat] = pkg.version.split(".").map(Number);
+                const next = `${maj}.${min}.${pat + 1}`;
+                pkg.version = next;
+                fs.writeFileSync("package.json", JSON.stringify(pkg, null, 2) + "\n");
+                if (fs.existsSync("package-lock.json")) {
+                  const lock = JSON.parse(fs.readFileSync("package-lock.json", "utf8"));
+                  lock.version = next;
+                  if (lock.packages && lock.packages[""]) lock.packages[""].version = next;
+                  fs.writeFileSync("package-lock.json", JSON.stringify(lock, null, 2) + "\n");
+                }
+                process.stdout.write(next);
+              ')
+              npm run build
+              git config user.name "github-actions[bot]"
+              git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+              git add package.json
+              [ -f package-lock.json ] && git add package-lock.json || true
+              git commit -m "chore(release): plugin-x402-bazaar@$NEW_V [skip ci]"
+              echo "version=$NEW_V" >> "$GITHUB_OUTPUT"
+              echo "bumped=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "$V already published"
+              echo "version=$V" >> "$GITHUB_OUTPUT"
+              echo "bumped=false" >> "$GITHUB_OUTPUT"
+            fi
+          else
+            echo "version=$V" >> "$GITHUB_OUTPUT"
+            echo "bumped=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Publish (skip if this version is already on npm)
+        run: |
+          V="${{ steps.version.outputs.version }}"
           if npm view "plugin-x402-bazaar@$V" version >/dev/null 2>&1; then echo "$V already published"; exit 0; fi
           npm publish --provenance --access public
+
+      - name: Push bumped version commit to master
+        if: steps.version.outputs.bumped == 'true'
+        working-directory: .
+        run: |
+          for i in 1 2 3; do
+            git pull --rebase origin master && git push origin HEAD:master && break
+            sleep 2
+          done

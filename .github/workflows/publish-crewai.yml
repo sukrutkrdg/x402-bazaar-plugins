@@ -1,37 +1,130 @@
 name: Publish crewai-x402bazaar to PyPI
 
 # Tokenless PyPI publishing via OIDC "trusted publishing".
-# One-time setup (user): on pypi.org add a *pending* trusted publisher →
-#   PyPI project name: crewai-x402bazaar
-#   Owner: sukrutkrdg · Repository: x402-bazaar-plugins
-#   Workflow: publish-crewai.yml
-# Then publish by creating a GitHub Release tagged crewai-v* (or run manually).
+# Automatically syntax-checks, bumps the patch version in pyproject.toml if not
+# already bumped, builds sdist + wheel, publishes to PyPI, and pushes the commit.
 
 on:
+  push:
+    branches: [master]
+    paths:
+      - "crewai/crewai_x402bazaar/**"
+      - "crewai/pyproject.toml"
+      - "crewai/README.md"
   release:
     types: [published]
   workflow_dispatch:
+    inputs:
+      bump_patch:
+        description: "Auto-bump patch version if current version is already published"
+        required: false
+        type: boolean
+        default: false
 
 permissions:
-  contents: read
+  contents: write
+  id-token: write
+
+concurrency:
+  group: release-plugins
+  cancel-in-progress: false
 
 jobs:
   publish:
     runs-on: ubuntu-latest
-    if: ${{ github.event_name == 'workflow_dispatch' || startsWith(github.event.release.tag_name, 'crewai-v') }}
+    if: >-
+      (github.event_name == 'push' && !startsWith(github.event.head_commit.message, 'chore(release):')) ||
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'release' && startsWith(github.event.release.tag_name, 'crewai-v'))
     permissions:
+      contents: write
       id-token: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+
+      - name: Syntax-check Python package
+        working-directory: crewai
+        run: python -m py_compile crewai_x402bazaar/__init__.py crewai_x402bazaar/tool.py
+
+      - name: Check PyPI and auto-bump patch version if needed
+        id: version
+        working-directory: crewai
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          FORCE_BUMP: ${{ inputs.bump_patch }}
+        run: |
+          python - <<'PY'
+          import json, os, pathlib, re, subprocess, urllib.request
+
+          pkg_name = "crewai-x402bazaar"
+          toml_path = pathlib.Path("pyproject.toml")
+          text = toml_path.read_text(encoding="utf-8")
+          m = re.search(r'^version\s*=\s*"(\d+)\.(\d+)\.(\d+)"', text, flags=re.M)
+          if not m:
+              raise SystemExit("Could not parse semver version in pyproject.toml")
+          cur = f"{m.group(1)}.{m.group(2)}.{m.group(3)}"
+
+          try:
+              with urllib.request.urlopen(f"https://pypi.org/pypi/{pkg_name}/json", timeout=15) as r:
+                  releases = json.loads(r.read().decode("utf-8")).get("releases", {})
+              exists = cur in releases and len(releases[cur]) > 0
+          except Exception:
+              exists = False
+
+          event = os.environ.get("EVENT_NAME", "")
+          force = os.environ.get("FORCE_BUMP", "") == "true"
+          bumped = False
+          should_publish = not exists
+
+          if exists and (event == "push" or force):
+              nxt = f"{m.group(1)}.{m.group(2)}.{int(m.group(3)) + 1}"
+              new_text = re.sub(
+                  r'^version\s*=\s*"\d+\.\d+\.\d+"',
+                  f'version = "{nxt}"',
+                  text,
+                  count=1,
+                  flags=re.M,
+              )
+              toml_path.write_text(new_text, encoding="utf-8")
+              subprocess.run(["git", "config", "user.name", "github-actions[bot]"], check=True)
+              subprocess.run(["git", "config", "user.email", "41898282+github-actions[bot]@users.noreply.github.com"], check=True)
+              subprocess.run(["git", "add", "pyproject.toml"], check=True)
+              subprocess.run(["git", "commit", "-m", f"chore(release): {pkg_name}@{nxt} [skip ci]"], check=True)
+              cur = nxt
+              bumped = True
+              should_publish = True
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"version={cur}\n")
+              out.write(f"bumped={'true' if bumped else 'false'}\n")
+              out.write(f"should_publish={'true' if should_publish else 'false'}\n")
+          print(f"{pkg_name}: version={cur}, bumped={bumped}, should_publish={should_publish}")
+          PY
+
       - name: Build sdist + wheel
+        if: steps.version.outputs.should_publish == 'true'
         working-directory: crewai
         run: |
+          rm -rf dist
           python -m pip install --upgrade build
           python -m build
+
       - name: Publish to PyPI
+        if: steps.version.outputs.should_publish == 'true'
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
           packages-dir: crewai/dist
+
+      - name: Push bumped version commit to master
+        if: steps.version.outputs.bumped == 'true'
+        run: |
+          for i in 1 2 3; do
+            git pull --rebase origin master && git push origin HEAD:master && break
+            sleep 2
+          done
