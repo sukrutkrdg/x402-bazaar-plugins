@@ -20,7 +20,7 @@
     "build": "tsc",
     "smoke": "node test/smoke.mjs",
     "prepublishOnly": "npm run build",
-    "test": "npm run build && node --test test/solana-guard.test.mjs"
+    "test": "npm run build && node --test test/solana-guard.test.mjs test/stock-approval.test.mjs"
   },
   "keywords": [
     "x402",

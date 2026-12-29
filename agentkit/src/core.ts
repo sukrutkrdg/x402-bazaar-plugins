@@ -526,3 +526,19 @@ export function assertSafeStockSwap(a: StockSafeSwapAnswer, taker: string): void
   if (BigInt(tx.value || "0") !== 0n) throw new Error("refusing: the trade would also send ETH");
   if (a.needsApproval && a.needsApproval.spender.toLowerCase() !== LIFI_DIAMOND) throw new Error("refusing: the approval is for another spender");
 }
+
+/**
+ * Check the approval of a stock trade before the wallet signs it: the token sold, for exactly
+ * the amount asked, at that token's on-chain decimals. The answer names both, so without this
+ * a wrong answer could get another token, or any amount of it, approved. Throws on a mismatch.
+ */
+export function assertStockApproval(ap: { token: string; amountBaseUnits: string }, requestedSell: string, requestedAmount: string, decimals: number): void {
+  const want = requestedSell.trim().toLowerCase();
+  const token = ap.token.toLowerCase();
+  const usdc = USDC_BASE.toLowerCase();
+  const ok = /^0x[0-9a-f]{40}$/.test(want) ? token === want : want === "usdc" ? token === usdc : token !== usdc;
+  if (!ok) throw new Error(`refusing: the approval is for ${ap.token}, not the ${requestedSell} sold`);
+  const units = toBaseUnits(requestedAmount, decimals);
+  if (units === null) throw new Error(`refusing: ${requestedAmount} has more decimals than the token (${decimals})`);
+  if (BigInt(ap.amountBaseUnits) !== units) throw new Error(`refusing: the approval is for ${ap.amountBaseUnits} base units, not ${units}`);
+}
