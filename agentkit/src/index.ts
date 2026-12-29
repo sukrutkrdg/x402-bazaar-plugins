@@ -15,6 +15,7 @@ import {
   SafeSwapSchema,
   StockSafeSwapSchema,
   assertSafeStockSwap,
+  assertStockApproval,
   requestStockSafeSwap,
   type StockSafeSwapArgs,
   requestSafeSwap,
@@ -275,6 +276,10 @@ export class X402BazaarActionProvider extends ActionProvider<WalletProvider> {
     if (a.decision !== "GO") return JSON.stringify({ decision: a.decision, reason: a.reason, checks: a.checks });
     try {
       assertSafeStockSwap(a, taker);
+      if (a.needsApproval) {
+        const decimals = Number(await wp.readContract({ address: a.needsApproval.token as `0x${string}`, abi: DECIMALS_ABI, functionName: "decimals" }));
+        assertStockApproval(a.needsApproval, args.sell, args.amount, decimals);
+      }
     } catch (e) {
       return JSON.stringify({ error: "unsafe_quote", message: (e as Error).message });
     }
