@@ -91,6 +91,8 @@ quote, no separate key; install `@x402/fetch @x402/core @x402/evm`):
 - **Base mainnet** (`eip155:8453`), settled in USDC.
 
 
+**0.10.0 (2 Jan 2027):** Every request now has a 65 s time limit, refuses redirects and reads at most 512 KB, and texts are stripped of invisible characters before the agent sees them. A verdict holds only its known fields (`address` or `mint`, `chain`, `verdict`, `confidence`, `headline`, `reasons`, `recommendedMaxSizeUsd`, `cardUrl`, `checkedAt`). An answer without a verdict, as after the free daily call, is `{ error: "no_verdict" }`, and a network error is `{ error: "request_failed" }` instead of an exception.
+
 **0.8.0 (25 Dec 2026):** `sol_safe_swap`: guarded Jupiter swaps from a Solana wallet, re-checked and simulated in the wallet before signing; the provider now also loads on `solana-mainnet`. **0.7.1 (24 Dec 2026):** Robinhood Chain (`chain: "robinhood"`, id 4663) for `token_verdict_check` and `safe_swap`; the verdict flags fake USDG. **0.7.0:** Builder Code `bc_pa0gqlv1` on every x402 payment (install `@x402/extensions`), `limitPrice` / `maxPremiumBps` on `stock_safe_swap`.
 
 Part of [x402 Bazaar](https://402.com.tr) — 284 pay-per-call APIs for AI agents on Base, Arbitrum, Ethereum, Optimism, BNB Chain, Polygon, Avalanche, Linea, Unichain, Sonic, Scroll, Berachain, World Chain, Robinhood Chain, Solana, Robinhood Chain & NEAR. MIT licensed.

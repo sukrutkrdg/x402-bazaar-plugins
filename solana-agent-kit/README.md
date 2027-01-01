@@ -32,5 +32,7 @@ const verdict = await agent.methods.tokenVerdict("DezXAZ8z7PnrnRJjz3wXBoRgixCa6x
 // → { verdict: "CAUTION", confidence: "high", headline: "...", reasons: [...], recommendedMaxSizeUsd, cardUrl }
 ```
 
+**0.3.0 (2 Jan 2027):** Every request now has a 65 s time limit, refuses redirects and reads at most 512 KB, and texts are stripped of invisible characters before the agent sees them. An answer without a decision, as after the free daily call, is now an error and no longer `status: "success"`.
+
 The agent now checks any SPL token before it buys. Part of
 [x402 Bazaar](https://402.com.tr) — 270+ pay-per-call APIs for AI agents on Base, Arbitrum, Ethereum, Optimism, BNB Chain, Polygon, Avalanche, Linea, Unichain, Sonic, Scroll, Berachain, World Chain, Solana, Robinhood Chain & NEAR. MIT licensed.

@@ -1,6 +1,6 @@
 {
   "name": "x402-bazaar-verdict",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "description": "One-line pre-trade safety gate for trading bots — SAFE/CAUTION/AVOID with Ed25519 proof for any token across 15 chains (Base, Arbitrum, Ethereum, Optimism, BNB Chain, Polygon, Avalanche, Linea, Unichain, Sonic, Scroll, Berachain, World Chain, Robinhood Chain and Solana). Free daily tier or x-credit-token, zero deps.",
   "type": "module",
   "main": "./dist/index.js",
@@ -17,7 +17,8 @@
   ],
   "scripts": {
     "build": "tsc",
-    "prepublishOnly": "npm run build"
+    "prepublishOnly": "npm run build",
+    "test": "npm run build && node --test test/verdict.test.mjs"
   },
   "keywords": [
     "x402",

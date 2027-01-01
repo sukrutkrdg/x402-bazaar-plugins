@@ -5,6 +5,8 @@
  * (`x402-bazaar-agentkit`) or the x402 Bazaar MCP server.
  */
 
+import { boundedFetch, NO_VERDICT, pickVerdict, readJson, type CleanVerdict } from "./http.js";
+
 export const BASE_URL = "https://402.com.tr/api/x402";
 export const TOKEN_VERDICT_URL = `${BASE_URL}/token-verdict`; // back-compat
 export type Chain = "base" | "arbitrum" | "ethereum" | "optimism" | "bsc" | "polygon" | "avalanche" | "linea" | "unichain" | "sonic" | "scroll" | "berachain" | "worldchain" | "robinhood" | "solana";
@@ -87,23 +89,15 @@ export function tokenFromText(text: string): { address: string; chain: Chain } |
   return mint ? { address: mint, chain: "solana" } : null;
 }
 
-export interface TokenVerdict {
-  address: string;
-  verdict: "SAFE" | "CAUTION" | "AVOID" | "UNKNOWN";
-  confidence: string;
-  headline: string;
-  reasons: string[];
-  recommendedMaxSizeUsd?: number | null;
-  cardUrl?: string;
-  [k: string]: unknown;
-}
+/** The known fields of a verdict, cleaned. Anything else in the answer is dropped. */
+export type TokenVerdict = CleanVerdict;
 
 /**
  * Fetch a token-verdict.
  *
  * @param address - An EVM 0x… token address, or a Solana base58 mint.
  * @param amountUsd - Optional intended trade size in USD.
- * @returns The parsed verdict.
+ * @returns The parsed verdict. Throws when the answer holds none.
  */
 export async function getTokenVerdict(address: string, amountUsd?: number, chain?: Chain, creditToken?: string): Promise<TokenVerdict> {
   // Default base; a base58 (non-0x) token implies Solana.
@@ -114,14 +108,15 @@ export async function getTokenVerdict(address: string, amountUsd?: number, chain
   const qs = new URLSearchParams({ [param]: address });
   if (!tok) qs.set("free", "1");
   if (amountUsd != null) qs.set("amountUsd", String(amountUsd));
-  const res = await fetch(`${BASE_URL}/${endpoint}?${qs.toString()}`, {
+  const res = await boundedFetch(`${BASE_URL}/${endpoint}?${qs.toString()}`, {
     method: "GET",
-    ...(tok ? { headers: { "x-credit-token": tok }, redirect: "error" as const } : {}),
+    ...(tok ? { headers: { "x-credit-token": tok } } : {}),
   });
   if (res.status === 402) {
     throw new Error("the free daily call for this check is used up (1 per day per IP). Set X402_CREDIT_TOKEN or pay $0.03 over x402 with x402-bazaar-agentkit / x402-bazaar-mcp");
   }
   if (!res.ok) throw new Error(`x402 Bazaar request failed (${res.status})`);
-  const json = (await res.json()) as { data?: TokenVerdict } & TokenVerdict;
-  return (json.data ?? json) as TokenVerdict;
+  const verdict = pickVerdict(await readJson(res));
+  if (!verdict) throw new Error(NO_VERDICT);
+  return verdict;
 }

@@ -1,6 +1,6 @@
 {
   "name": "plugin-x402-bazaar",
-  "version": "0.5.1",
+  "version": "0.6.0",
   "description": "ElizaOS plugin for x402 Bazaar — pre-trade token-verdict (SAFE/CAUTION/AVOID) and GO/STOP safe-swap check across 15 chains (Base, 13 more EVM chains and Solana), with optional X402_CREDIT_TOKEN prepaid support.",
   "license": "MIT",
   "type": "module",
@@ -19,7 +19,7 @@
   "scripts": {
     "build": "tsc",
     "prepublishOnly": "npm run build",
-    "test": "npm run build && node --test test/detect.test.mjs test/swap.test.mjs"
+    "test": "npm run build && node --test test/detect.test.mjs test/swap.test.mjs test/http.test.mjs"
   },
   "keywords": [
     "elizaos",

@@ -66,6 +66,8 @@ per day per IP.
 `evmSwapProblem` are exported for use outside the actions.
 
 
+**0.6.0 (2 Jan 2027):** Every request now has a 65 s time limit, refuses redirects and reads at most 512 KB, and texts are stripped of invisible characters before the agent sees them. A verdict holds only its known fields (`address` or `mint`, `chain`, `verdict`, `confidence`, `headline`, `reasons`, `recommendedMaxSizeUsd`, `cardUrl`, `checkedAt`). An answer without a verdict, as after the free daily call, now throws and the action says the token is not verified.
+
 **0.5.0 (25 Dec 2026):** `SAFE_SWAP_CHECK`: GO / STOP safe-swap check on all 15 chains, unsigned transaction returned after client-side EVM checks. **0.4.1 (24 Dec 2026):** Robinhood Chain ("…on robinhood chain").
 
 Part of [x402 Bazaar](https://402.com.tr) — 284 pay-per-call APIs for AI agents on Base, Arbitrum, Ethereum, Optimism, BNB Chain, Polygon, Avalanche, Linea, Unichain, Sonic, Scroll, Berachain, World Chain, Robinhood Chain, Solana, Robinhood Chain & NEAR. MIT licensed.

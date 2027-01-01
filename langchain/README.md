@@ -79,6 +79,8 @@ free daily call.
 ```
 
 
+**0.8.0 (2 Jan 2027):** Every request now has a 65 s time limit, refuses redirects and reads at most 512 KB, and texts are stripped of invisible characters before the agent sees them. A verdict holds only its known fields (`address` or `mint`, `chain`, `verdict`, `confidence`, `headline`, `reasons`, `recommendedMaxSizeUsd`, `cardUrl`, `checkedAt`). An answer without a verdict, as after the free daily call, is `{"error": "no_verdict"}`, and an HTTP error is `{"error": "request_failed"}` instead of an exception.
+
 **0.7.1 (24 Dec 2026):** Robinhood Chain (`chain="robinhood"`). **0.7.0:** Builder Code on every x402 payment (`pip install langchain-x402bazaar[pay]` pulls `x402[extensions]`), `limit_price` / `max_premium_bps` on `stock_safe_swap`.
 
 Part of [x402 Bazaar](https://402.com.tr) — 284 pay-per-call APIs for AI agents on Base, Arbitrum, Ethereum, Optimism, BNB Chain, Polygon, Avalanche, Linea, Unichain, Sonic, Scroll, Berachain, World Chain, Robinhood Chain, Solana, Robinhood Chain & NEAR. MIT licensed.

@@ -5,6 +5,7 @@
  * the agent's own wallet plugin to sign, after the EVM checks below pass.
  */
 import { BASE_URL, chainFromText, type Chain } from "./core.js";
+import { boundedFetch, cleanAnswer, readJson, unwrap } from "./http.js";
 
 export const SAFE_SWAP_ENDPOINTS: Record<Chain, string> = {
   base: "safe-swap", arbitrum: "arb-safe-swap", ethereum: "eth-safe-swap", optimism: "op-safe-swap", bsc: "bsc-safe-swap",
@@ -100,16 +101,16 @@ export async function requestSafeSwap(req: SwapRequest, taker: string, creditTok
   const tok = (creditToken ?? envTok)?.trim();
   const qs = new URLSearchParams({ sell: req.sell, buy: req.buy, amount: req.amount, taker });
   if (!tok) qs.set("free", "1");
-  const res = await fetch(`${BASE_URL}/${SAFE_SWAP_ENDPOINTS[req.chain]}?${qs}`, {
+  const res = await boundedFetch(`${BASE_URL}/${SAFE_SWAP_ENDPOINTS[req.chain]}?${qs}`, {
     method: "GET",
-    ...(tok ? { headers: { "x-credit-token": tok }, redirect: "error" as const } : {}),
+    ...(tok ? { headers: { "x-credit-token": tok } } : {}),
   });
   if (res.status === 402) {
     throw new Error("the free daily safe-swap call is used up (1 per day per IP). Set X402_CREDIT_TOKEN or pay $0.04 over x402 with x402-bazaar-agentkit / x402-bazaar-mcp");
   }
-  const json = (await res.json().catch(() => null)) as ({ data?: SafeSwapAnswer; error?: string } & SafeSwapAnswer) | null;
+  const json = cleanAnswer(await readJson(res).catch(() => null)) as { error?: string } | null;
   if (!res.ok || !json) throw new Error(json?.error ?? `x402 Bazaar request failed (${res.status})`);
-  const a = (json.data ?? json) as SafeSwapAnswer;
+  const a = unwrap(json) as unknown as SafeSwapAnswer;
   if (a.decision !== "GO" && a.decision !== "STOP") throw new Error("safe-swap returned no decision (free-tier preview?); try again tomorrow or pay per call");
   return a;
 }

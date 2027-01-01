@@ -47,6 +47,8 @@ Free tier = 1 call/token/day per IP. At volume, buy a credit pack once and pass
 `creditToken` — no per-call signature, no wallet in your hot path. MIT licensed.
 
 
+**0.3.0 (2 Jan 2027):** Every request now has a 65 s time limit, refuses redirects and reads at most 512 KB, and texts are stripped of invisible characters before the agent sees them. An answer without a verdict, as after the free daily call, now throws `NoVerdictError`; `isSafeToTrade` blocks on it, also with `failOpen`.
+
 **0.2.1 (24 Dec 2026):** `chain: "robinhood"`.
 
 Part of [x402 Bazaar](https://402.com.tr) — 284 pay-per-call APIs for AI agents on Base, Arbitrum, Ethereum, Optimism, BNB Chain, Polygon, Avalanche, Linea, Unichain, Sonic, Scroll, Berachain, World Chain, Robinhood Chain, Solana, Robinhood Chain & NEAR.
