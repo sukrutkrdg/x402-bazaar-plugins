@@ -7,6 +7,8 @@
  * for unlimited paid calls. Zero dependencies, built-in cache. Not financial advice.
  */
 
+import { cleanAnswer, NO_VERDICT, readJson, REQUEST_TIMEOUT_MS, unwrap, VERDICTS } from "./http.js";
+
 export type Chain = "base" | "solana" | "arbitrum" | "ethereum" | "optimism" | "bsc" | "polygon" | "avalanche" | "linea" | "unichain" | "sonic" | "scroll" | "berachain" | "worldchain" | "robinhood";
 export type VerdictLevel = "SAFE" | "CAUTION" | "AVOID" | "UNKNOWN";
 
@@ -56,9 +58,17 @@ const ENDPOINT: Record<Chain, string> = {
 const PARAM = (c: Chain) => (c === "solana" ? "mint" : "address");
 const BASE58 = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 
+/** The API answered, but without a verdict: the free daily call is used up, or the answer is not what it should be. */
+export class NoVerdictError extends Error {
+  constructor() {
+    super(NO_VERDICT);
+    this.name = "NoVerdictError";
+  }
+}
+
 const cache = new Map<string, { at: number; v: TokenVerdict }>();
 
-/** One call → a SAFE / CAUTION / AVOID / UNKNOWN verdict for a token. */
+/** One call → a SAFE / CAUTION / AVOID / UNKNOWN verdict for a token. Throws when there is none. */
 export async function tokenVerdict(token: string, opts: VerdictOptions = {}): Promise<TokenVerdict> {
   const t = token.trim();
   const chain: Chain = opts.chain ?? (!t.startsWith("0x") && BASE58.test(t) ? "solana" : "base");
@@ -75,10 +85,16 @@ export async function tokenVerdict(token: string, opts: VerdictOptions = {}): Pr
 
   const f = opts.fetchImpl ?? fetch;
   const url = `${host}/api/x402/${ENDPOINT[chain]}?${PARAM(chain)}=${encodeURIComponent(t)}${tok ? "" : "&free=1"}`;
-  const res = await f(url, tok ? { headers: { "x-credit-token": tok }, redirect: "error" } : {});
+  const res = await f(url, {
+    ...(tok ? { headers: { "x-credit-token": tok } } : {}),
+    redirect: "error",
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+  });
   if (!res.ok) throw new Error(`x402 Bazaar token-verdict failed (${res.status})`);
-  const json = (await res.json()) as { data?: TokenVerdict } & TokenVerdict;
-  const v = { ...(json.data ?? json), token: t, chain } as TokenVerdict;
+  const answer = unwrap(cleanAnswer(await readJson(res)));
+  if (!VERDICTS.some((x) => x === answer.verdict)) throw new NoVerdictError();
+  const reasons = (Array.isArray(answer.reasons) ? answer.reasons : []).filter((r) => typeof r === "string");
+  const v = { ...answer, reasons, token: t, chain } as TokenVerdict;
 
   if (cacheMs > 0) cache.set(key, { at: Date.now(), v });
   return v;
@@ -88,6 +104,7 @@ export async function tokenVerdict(token: string, opts: VerdictOptions = {}): Pr
  * Boolean gate for a bot's buy path: proceed or not.
  * SAFE → true, AVOID/UNKNOWN → false, CAUTION → `allowCaution` (default true).
  * On any error, returns `failOpen` (default false — fail SAFE, block the trade).
+ * An answer without a verdict always blocks, also with `failOpen`.
  */
 export async function isSafeToTrade(
   token: string,
@@ -98,7 +115,7 @@ export async function isSafeToTrade(
     if (v.verdict === "SAFE") return true;
     if (v.verdict === "CAUTION") return opts.allowCaution ?? true;
     return false; // AVOID | UNKNOWN
-  } catch {
-    return opts.failOpen ?? false;
+  } catch (e) {
+    return e instanceof NoVerdictError ? false : opts.failOpen ?? false;
   }
 }

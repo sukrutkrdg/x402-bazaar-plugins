@@ -1,5 +1,6 @@
 import type { Action, Plugin, SolanaAgentKit } from "solana-agent-kit";
 import { z } from "zod";
+import { boundedFetch, cleanAnswer, cleanText, NO_VERDICT, pickVerdict, readJson, unwrap } from "./http.js";
 
 /**
  * Solana Agent Kit (SendAI) plugin for x402 Bazaar — the SPL token-safety suite a
@@ -15,13 +16,14 @@ import { z } from "zod";
 const BASE58 = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 const BASE = "https://402.com.tr/api/x402";
 
-/** Call any x402 Bazaar Solana endpoint on the free daily tier. */
+/** Call any x402 Bazaar Solana endpoint on the free daily tier. Throws when the decision is withheld, as after the free call. */
 async function callService(service: string, mint: string, extra?: Record<string, string>): Promise<Record<string, unknown>> {
   const qs = new URLSearchParams({ mint, free: "1", ...extra });
-  const res = await fetch(`${BASE}/${service}?${qs.toString()}`);
+  const res = await boundedFetch(`${BASE}/${service}?${qs.toString()}`);
   if (!res.ok) throw new Error(`x402 Bazaar ${service} failed (${res.status})`);
-  const json = (await res.json()) as { data?: Record<string, unknown> } & Record<string, unknown>;
-  return (json.data ?? json) as Record<string, unknown>;
+  const answer = unwrap(cleanAnswer(await readJson(res)));
+  if (answer.verdictLocked) throw new Error(NO_VERDICT);
+  return answer;
 }
 
 const mintField = z.string().regex(BASE58, "A base58 Solana SPL mint address");
@@ -44,10 +46,11 @@ export const tokenVerdictAction: Action = {
   }),
   handler: async (_agent: SolanaAgentKit, input: Record<string, unknown>) => {
     try {
-      const v = await callService("sol-token-verdict", String(input.mint), input.amountUsd != null ? { amountUsd: String(input.amountUsd) } : undefined);
+      const v = pickVerdict(await callService("sol-token-verdict", String(input.mint), input.amountUsd != null ? { amountUsd: String(input.amountUsd) } : undefined));
+      if (!v) throw new Error(NO_VERDICT);
       return { status: "success", verdict: v.verdict, confidence: v.confidence, headline: v.headline, reasons: v.reasons, recommendedMaxSizeUsd: v.recommendedMaxSizeUsd, cardUrl: v.cardUrl };
     } catch (e) {
-      return { status: "error", message: e instanceof Error ? e.message : String(e) };
+      return { status: "error", message: cleanText(e instanceof Error ? e.message : String(e)) };
     }
   },
 };
@@ -67,10 +70,13 @@ export const preTradeGateAction: Action = {
   schema: z.object({ mint: mintField }),
   handler: async (_agent: SolanaAgentKit, input: Record<string, unknown>) => {
     try {
-      const v = await callService("sol-pre-trade-gate", String(input.mint));
-      return { status: "success", gate: v.gate, verdict: v.verdict, confidence: v.confidence, headline: v.headline, reasons: v.reasons, recommendedMaxSizeUsd: v.recommendedMaxSizeUsd };
+      const answer = await callService("sol-pre-trade-gate", String(input.mint));
+      const v = pickVerdict(answer);
+      const gate = ["GO", "HOLD", "STOP"].find((g) => g === answer.gate);
+      if (!v || !gate) throw new Error(NO_VERDICT);
+      return { status: "success", gate, verdict: v.verdict, confidence: v.confidence, headline: v.headline, reasons: v.reasons, recommendedMaxSizeUsd: v.recommendedMaxSizeUsd };
     } catch (e) {
-      return { status: "error", message: e instanceof Error ? e.message : String(e) };
+      return { status: "error", message: cleanText(e instanceof Error ? e.message : String(e)) };
     }
   },
 };

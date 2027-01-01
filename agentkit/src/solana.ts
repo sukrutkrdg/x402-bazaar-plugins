@@ -10,6 +10,7 @@
 import { PublicKey, VersionedTransaction, type Connection } from "@solana/web3.js";
 import { z } from "zod";
 import { BASE_URL, DEFAULT_MAX_PRICE_USD } from "./core.js";
+import { ask, boundedFetch, unwrap } from "./http.js";
 
 export const SOLANA_NETWORK = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp";
 /** x402 Bazaar's Solana payout wallet: the only payee a Solana payment is signed for. */
@@ -244,7 +245,7 @@ export async function paidFetchForSvmSigner(signer: unknown, maxPriceUsd: number
     const client = new coreMod.x402Client();
     client.register("solana:*", new svmMod.ExactSvmScheme(signer, rpcUrl ? { rpcUrl } : undefined));
     client.registerPolicy(solPayPolicy(maxPriceUsd));
-    return fetchMod.wrapFetchWithPayment(fetch, client) as typeof fetch;
+    return fetchMod.wrapFetchWithPayment(boundedFetch, client) as typeof fetch;
   } catch {
     return null;
   }
@@ -264,10 +265,9 @@ export async function requestSolSafeSwap(
   if (p.maxSlippageBps !== undefined) qs.set("maxSlippageBps", String(p.maxSlippageBps));
   if (p.slippageBps !== undefined) qs.set("slippage", String(p.slippageBps));
   if (p.allowTokens) qs.set("allowTokens", p.allowTokens);
-  const res = await paidFetch(`${BASE_URL}/sol-safe-swap?${qs}`, { method: "GET" });
-  const body = (await res.json().catch(() => null)) as { data?: SolSafeSwapAnswer } & Partial<SolSafeSwapAnswer> | null;
-  if (!res.ok || !body) return { error: "request_failed", status: res.status, message: (body as { error?: string } | null)?.error ?? `HTTP ${res.status}` };
-  const a = (body.data ?? body) as SolSafeSwapAnswer;
+  const res = await ask(paidFetch, `${BASE_URL}/sol-safe-swap?${qs}`);
+  if (!res.ok) return { error: "request_failed", status: res.status, message: res.body.error ?? `HTTP ${res.status}` };
+  const a = unwrap(res.body) as unknown as SolSafeSwapAnswer;
   if (a.decision !== "GO" && a.decision !== "STOP") return { error: "bad_answer", message: "sol-safe-swap returned no decision" };
   return a;
 }

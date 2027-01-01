@@ -12,6 +12,8 @@ import requests
 from pydantic import BaseModel, Field
 from crewai.tools import BaseTool
 
+from ._http import NO_VERDICT, ask, pick_verdict, unwrap
+
 BASE_URL = "https://402.com.tr/api/x402"
 TOKEN_VERDICT_URL = f"{BASE_URL}/token-verdict"  # back-compat
 BASE_CHAIN = "eip155:8453"
@@ -175,19 +177,15 @@ class TokenVerdictTool(BaseTool):
 
         tok = _credit_token()
         session = None if tok else _paid_session()
-        try:
-            if tok:
-                r = requests.get(url, params=params, headers={"x-credit-token": tok}, allow_redirects=False, timeout=40)
-            elif session is not None:
-                with session as s:
-                    r = s.get(url, params=params, timeout=40)
-            else:
-                params["free"] = "1"
-                r = requests.get(url, params=params, timeout=40)
-        except Exception as e:
-            return {"error": "request_failed", "message": str(e)}
+        if tok:
+            status, body = ask(requests.get, url, params, {"x-credit-token": tok})
+        elif session is not None:
+            with session as s:
+                status, body = ask(s.get, url, params)
+        else:
+            status, body = ask(requests.get, url, {**params, "free": "1"})
 
-        if r.status_code == 402:
+        if status == 402:
             return {
                 "error": "payment_required",
                 "chain": BASE_CHAIN,
@@ -197,9 +195,9 @@ class TokenVerdictTool(BaseTool):
                     "`pay` extra to pay, or omit for the free daily call."
                 ),
             }
-        r.raise_for_status()
-        body = r.json()
-        return body.get("data", body) if isinstance(body, dict) else body
+        if status != 200:
+            return {"error": "request_failed", "status": status, "message": body.get("error") or body.get("message") or f"HTTP {status}"}
+        return pick_verdict(body) or {"error": "no_verdict", "message": NO_VERDICT}
 
 
 # ---------------------------------------------------------------- swaps
@@ -232,29 +230,27 @@ def _paid_get(endpoint: str, params: dict) -> dict:
     session = None if tok else _paid_session()
     if not tok and session is None:
         return {"error": "payment_required", "message": _SWAP_NEEDS_PAYMENT}
-    try:
-        if tok:
-            r = requests.get(
-                f"{BASE_URL}/{endpoint}",
-                params=params,
-                headers={"x-credit-token": tok},
-                allow_redirects=False,
-                timeout=60,
-            )
-        else:
-            with session as s:  # type: ignore[union-attr]
-                r = s.get(f"{BASE_URL}/{endpoint}", params=params, timeout=60)
-    except Exception as e:
-        return {"error": "request_failed", "message": str(e)}
-    try:
-        body = r.json()
-    except Exception:
-        body = {}
-    if r.status_code == 402:
+    if tok:
+        status, body = ask(requests.get, f"{BASE_URL}/{endpoint}", params, {"x-credit-token": tok})
+    else:
+        with session as s:  # type: ignore[union-attr]
+            status, body = ask(s.get, f"{BASE_URL}/{endpoint}", params)
+    if status == 402:
         return {"error": "payment_required", "message": "The x402 payment did not go through. Does the wallet hold USDC on Base?"}
-    if not r.ok:
-        return {"error": "swap_refused", "status": r.status_code, "message": body.get("error") or body.get("message")}
-    return body.get("data", body) if isinstance(body, dict) else body
+    if status != 200:
+        return {
+            "error": "swap_refused" if status else "request_failed",
+            "status": status,
+            "message": body.get("error") or body.get("message") or f"HTTP {status}",
+        }
+    return unwrap(body) or {"error": "bad_answer", "message": "x402 Bazaar sent an empty answer"}
+
+
+def _decided(r: dict) -> dict:
+    """A GO or STOP answer, or an error: an answer without a decision must never look like one."""
+    if "error" in r or r.get("decision") in ("GO", "STOP"):
+        return r
+    return {"error": "bad_answer", "message": "the answer holds no GO or STOP decision; nothing was checked"}
 
 
 def base_swap_quote(sell: str, buy: str, amount: str, taker: str, slippage_bps: Optional[int] = None) -> dict:
@@ -349,7 +345,7 @@ def safe_swap_call(sell: str, buy: str, amount: str, taker: str, chain: Optional
         params["allowTokens"] = ",".join(allow_tokens)
     if slippage_bps:
         params["slippage"] = slippage_bps
-    r = _paid_get(endpoint, params)
+    r = _decided(_paid_get(endpoint, params))
     if r.get("decision") == "GO" and c != "solana":
         problem = _evm_swap_problem(r, c, sell, amount, taker)
         if problem:
@@ -487,7 +483,7 @@ def stock_safe_swap_call(sell: str, buy: str, amount: str, taker: str, not_us_pe
         params["limitPrice"] = limit_price
     if max_premium_bps is not None:
         params["maxPremiumBps"] = max_premium_bps
-    r = _paid_get("stock-safe-swap", params)
+    r = _decided(_paid_get("stock-safe-swap", params))
     if r.get("decision") == "GO":
         bad = stock_unsafe_reason(r, taker)
         if bad:

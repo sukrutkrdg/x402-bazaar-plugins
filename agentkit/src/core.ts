@@ -7,6 +7,7 @@
  * zero x402 dependencies installed.
  */
 import { z } from "zod";
+import { ask, boundedFetch, NO_VERDICT, pickVerdict, unwrap } from "./http.js";
 
 export const BASE_URL = "https://402.com.tr/api/x402";
 export const USDC_BASE = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
@@ -101,7 +102,7 @@ export function creditFetch(creditToken?: string): typeof fetch | null {
     }
     const headers = new Headers(init?.headers);
     headers.set("x-credit-token", tok);
-    return fetch(input, { ...init, headers, redirect: "error" });
+    return boundedFetch(input, { ...init, headers });
   }) as typeof fetch;
 }
 
@@ -158,7 +159,7 @@ export async function paidFetchForSigner(signer: X402Signer, maxPriceUsd: number
     client.register("eip155:*", new evmMod.ExactEvmScheme(signer));
     client.registerPolicy(payPolicy(maxPriceUsd));
     await addBuilderCode(client);
-    return fetchMod.wrapFetchWithPayment(fetch, client) as typeof fetch;
+    return fetchMod.wrapFetchWithPayment(boundedFetch, client) as typeof fetch;
   } catch {
     return null;
   }
@@ -195,7 +196,7 @@ async function buildPaidFetch(opts: X402BazaarOptions): Promise<typeof fetch | n
     client.register("eip155:*", new evmMod.ExactEvmScheme(signer));
     client.registerPolicy(payPolicy(opts.maxPriceUsd ?? DEFAULT_MAX_PRICE_USD));
     await addBuilderCode(client);
-    return fetchMod.wrapFetchWithPayment(fetch, client) as typeof fetch;
+    return fetchMod.wrapFetchWithPayment(boundedFetch, client) as typeof fetch;
   } catch {
     // x402 client packages not installed / version mismatch — degrade to free tier.
     return null;
@@ -205,7 +206,8 @@ async function buildPaidFetch(opts: X402BazaarOptions): Promise<typeof fetch | n
 /**
  * Call token-verdict for a Base token and return the result as a JSON string
  * (the shape agent frameworks expect back from a tool). Uses the free daily tier
- * unless payment is enabled with a funded wallet.
+ * unless payment is enabled with a funded wallet. Only the known verdict fields are
+ * returned, cleaned; an answer without a verdict is an error, never a result.
  */
 export async function getTokenVerdict(
   args: TokenVerdictArgs,
@@ -221,13 +223,8 @@ export async function getTokenVerdict(
 
   // Every chain's endpoint accepts USDC on Base, so the EVM payer covers all three.
   const paidFetch = await buildPaidFetch(opts);
-  let res: Response;
-  if (paidFetch) {
-    res = await paidFetch(`${url}?${qs.toString()}`, { method: "GET" });
-  } else {
-    qs.set("free", "1");
-    res = await fetch(`${url}?${qs.toString()}`, { method: "GET" });
-  }
+  if (!paidFetch) qs.set("free", "1");
+  const res = await ask(paidFetch ?? boundedFetch, `${url}?${qs}`);
 
   if (res.status === 402) {
     return JSON.stringify({
@@ -240,15 +237,9 @@ export async function getTokenVerdict(
     });
   }
   if (!res.ok) {
-    return JSON.stringify({
-      error: "request_failed",
-      status: res.status,
-      body: (await res.text()).slice(0, 500),
-    });
+    return JSON.stringify({ error: "request_failed", status: res.status, message: res.body.error || res.body.message || `HTTP ${res.status}` });
   }
-  const json: any = await res.json();
-  // Free tier wraps the result in { data }; the paid x402 call returns it raw.
-  return JSON.stringify(json.data ?? json);
+  return JSON.stringify(pickVerdict(res.body) ?? { error: "no_verdict", message: NO_VERDICT });
 }
 
 
@@ -293,6 +284,19 @@ export interface BaseSwapQuote {
   steps?: string[];
 }
 
+/** A call that gave no answer to use: what the API said, or why there was no response (status 0). */
+const refused = (res: { status: number; body: { error?: string; message?: string } }) => ({
+  error: res.status ? "swap_refused" : "request_failed",
+  status: res.status,
+  message: res.body.error || res.body.message || `HTTP ${res.status}`,
+});
+
+/** A GO or STOP answer, or an error: an answer without a decision must never look like one. */
+function decided<T extends { decision: "GO" | "STOP" }>(body: unknown): T | { error: string; [k: string]: unknown } {
+  const a = unwrap(body) as unknown as T;
+  return a.decision === "GO" || a.decision === "STOP" ? a : { error: "bad_answer", message: "the answer holds no GO or STOP decision; nothing was checked" };
+}
+
 /**
  * Ask base-swap ($0.01 over x402) for a ready-to-sign Base swap for `taker`.
  * Returns the quote, or an { error } object an agent can read.
@@ -314,12 +318,11 @@ export async function requestBaseSwap(
         "so the wallet can pay, or set enablePayment + evmPrivateKey.",
     };
   }
-  const res = await paidFetch(`${BASE_URL}/base-swap?${qs}`, { method: "GET" });
-  const body: any = await res.json().catch(() => ({}));
+  const res = await ask(paidFetch, `${BASE_URL}/base-swap?${qs}`);
   if (res.status === 402) return { error: "payment_required", message: "The x402 payment did not go through. Does the wallet hold USDC on Base?" };
-  if (!res.ok) return { error: "swap_refused", status: res.status, message: body.error || body.message || `HTTP ${res.status}` };
-  const q = (body.data ?? body) as BaseSwapQuote;
-  if (!q?.transaction?.to) return { error: "no_transaction", message: "base-swap returned no transaction", body };
+  if (!res.ok) return refused(res);
+  const q = unwrap(res.body) as unknown as BaseSwapQuote;
+  if (!q.transaction?.to) return { error: "no_transaction", message: "base-swap returned no transaction", body: res.body };
   return q;
 }
 
@@ -331,11 +334,10 @@ export async function requestCrossChainSwap(args: CrossChainSwapArgs, paidFetch:
   if (!paidFetch) {
     return JSON.stringify({ error: "payment_required", message: "near-swap costs $0.01 USDC over x402 (settles on Base). Enable payment to get a binding quote." });
   }
-  const res = await paidFetch(`${BASE_URL}/near-swap?${qs}`, { method: "GET" });
-  const body: any = await res.json().catch(() => ({}));
-  if (!res.ok) return JSON.stringify({ error: res.status === 402 ? "payment_required" : "swap_refused", status: res.status, message: body.error || body.message });
+  const res = await ask(paidFetch, `${BASE_URL}/near-swap?${qs}`);
+  if (!res.ok) return JSON.stringify(res.status === 402 ? { ...refused(res), error: "payment_required" } : refused(res));
   return JSON.stringify({
-    ...(body.data ?? body),
+    ...unwrap(res.body),
     next: "Send exactly the deposit amount to the deposit address before the deadline from your own wallet; track it with near-swap-status.",
   });
 }
@@ -459,11 +461,10 @@ export async function requestSafeSwap(args: SafeSwapArgs, taker: string, paidFet
   if (p.maxGasPct !== undefined) qs.set("maxGasPct", String(p.maxGasPct));
   if (p.allowTokens?.length) qs.set("allowTokens", p.allowTokens.join(","));
   if (!paidFetch) return { error: "payment_required", message: "safe-swap costs $0.04 USDC per call over x402 (settles on Base)." };
-  const res = await paidFetch(`${BASE_URL}/${EVM_SWAP_CHAINS[p.chain ?? "base"].safeSwap}?${qs}`, { method: "GET" });
-  const body: any = await res.json().catch(() => ({}));
+  const res = await ask(paidFetch, `${BASE_URL}/${EVM_SWAP_CHAINS[p.chain ?? "base"].safeSwap}?${qs}`);
   if (res.status === 402) return { error: "payment_required", message: "The x402 payment did not go through. Does the wallet hold USDC on Base?" };
-  if (!res.ok) return { error: "swap_refused", status: res.status, message: body.error || body.message || `HTTP ${res.status}` };
-  return (body.data ?? body) as SafeSwapAnswer;
+  if (!res.ok) return refused(res);
+  return decided<SafeSwapAnswer>(res.body);
 }
 
 // ---------------------------------------------------------------- tokenized stocks
@@ -503,11 +504,10 @@ export async function requestStockSafeSwap(args: StockSafeSwapArgs, taker: strin
   if (p.limitPrice) qs.set("limitPrice", String(p.limitPrice));
   if (p.maxPremiumBps !== undefined) qs.set("maxPremiumBps", String(p.maxPremiumBps));
   if (!paidFetch) return { error: "payment_required", message: "stock-safe-swap costs $0.05 USDC per call over x402 (settles on Base)." };
-  const res = await paidFetch(`${BASE_URL}/stock-safe-swap?${qs}`, { method: "GET" });
-  const body: any = await res.json().catch(() => ({}));
+  const res = await ask(paidFetch, `${BASE_URL}/stock-safe-swap?${qs}`);
   if (res.status === 402) return { error: "payment_required", message: "The x402 payment did not go through. Does the wallet hold USDC on Base?" };
-  if (!res.ok) return { error: "swap_refused", status: res.status, message: body.error || body.message || `HTTP ${res.status}` };
-  return (body.data ?? body) as StockSafeSwapAnswer;
+  if (!res.ok) return refused(res);
+  return decided<StockSafeSwapAnswer>(res.body);
 }
 
 /**
